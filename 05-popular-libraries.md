@@ -19,11 +19,11 @@ dependencies {
 **Flutter (pubspec.yaml):**
 ```yaml
 dependencies:
-  dio: ^5.4.0
-  provider: ^6.1.1
+  dio: ^5.11.1
+  provider: ^6.1.6
 
 dev_dependencies:
-  build_runner: ^2.4.7
+  build_runner: ^2.16.0
 ```
 
 Then run:
@@ -38,8 +38,8 @@ flutter pub get  # Similar to Gradle sync
 | Package | Android Equivalent | Use Case |
 |---------|-------------------|----------|
 | provider | ViewModel + LiveData | Simple, recommended by Flutter team |
-| riverpod | Hilt + ViewModel | Provider with better syntax |
-| bloc | ViewModel + LiveData | Complex state, predictable patterns |
+| flutter_riverpod | Hilt + ViewModel | Compile-safe DI and async state |
+| flutter_bloc | MVI | Complex state, predictable patterns |
 | get | - | Simple, includes navigation |
 | mobx | MobX Android | Reactive state management |
 
@@ -77,8 +77,7 @@ void main() {
 class CounterScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final counter = Provider.of<CounterProvider>(context);
-    // Or: final counter = context.watch<CounterProvider>();
+    final counter = context.watch<CounterProvider>();
 
     return Column(
       children: [
@@ -97,44 +96,47 @@ class CounterScreen extends StatelessWidget {
 
 ```yaml
 dependencies:
-  flutter_riverpod: ^2.4.9
+  flutter_riverpod: ^3.5.0
 ```
 
 ```dart
-// 1. Define provider
-final counterProvider = StateNotifierProvider<CounterNotifier, int>((ref) {
-  return CounterNotifier();
-});
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-class CounterNotifier extends StateNotifier<int> {
-  CounterNotifier() : super(0);
+// 1. A Notifier holds the state (like a ViewModel)
+class CounterNotifier extends Notifier<int> {
+  @override
+  int build() => 0; // Initial state
 
   void increment() => state++;
+  void decrement() => state--;
+  void reset() => state = 0;
 }
 
-// 2. Wrap app
+final counterProvider = NotifierProvider<CounterNotifier, int>(
+  CounterNotifier.new,
+);
+
+// 2. Wrap the app with ProviderScope
 void main() {
-  runApp(
-    ProviderScope(
-      child: MyApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: MaterialApp(home: CounterScreen())));
 }
 
-// 3. Consume
+// 3. Consume with ConsumerWidget
 class CounterScreen extends ConsumerWidget {
+  const CounterScreen({super.key});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final count = ref.watch(counterProvider);
 
-    return Column(
-      children: [
-        Text('Count: $count'),
-        ElevatedButton(
-          onPressed: () => ref.read(counterProvider.notifier).increment(),
-          child: Text('Increment'),
-        ),
-      ],
+    return Scaffold(
+      appBar: AppBar(title: const Text('Counter')),
+      body: Center(child: Text('Count: $count')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => ref.read(counterProvider.notifier).increment(),
+        child: const Icon(Icons.add),
+      ),
     );
   }
 }
@@ -213,18 +215,18 @@ class ApiService {
 | Package | Android Equivalent | Description |
 |---------|-------------------|-------------|
 | json_serializable | Gson / Moshi | Code generation for JSON |
-| freezed | AutoValue | Immutable data classes |
-| built_value | - | Immutable value types |
+| freezed | Kotlin data and sealed classes | Immutable data classes |
+| built_value | AutoValue | Immutable value types |
 
 #### json_serializable
 
 ```yaml
 dependencies:
-  json_annotation: ^4.8.1
+  json_annotation: ^4.12.0
 
 dev_dependencies:
-  build_runner: ^2.4.7
-  json_serializable: ^6.7.1
+  build_runner: ^2.16.0
+  json_serializable: ^6.15.0
 ```
 
 ```dart
@@ -234,36 +236,37 @@ part 'user.g.dart';
 
 @JsonSerializable()
 class User {
+  const User({required this.id, required this.name, required this.email});
+
+  factory User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);
+
   final int id;
   final String name;
-  @JsonKey(name: 'email_address')  // Custom JSON key
+
+  @JsonKey(name: 'email_address') // Custom JSON key
   final String email;
 
-  User({required this.id, required this.name, required this.email});
-
-  // Code generated methods
-  factory User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);
   Map<String, dynamic> toJson() => _$UserToJson(this);
 }
 ```
 
 Run code generation:
 ```bash
-flutter pub run build_runner build
+dart run build_runner build
 # Or watch for changes
-flutter pub run build_runner watch
+dart run build_runner watch
 ```
 
 #### Freezed (Recommended for data classes)
 
 ```yaml
 dependencies:
-  freezed_annotation: ^2.4.1
+  freezed_annotation: ^3.1.0
 
 dev_dependencies:
-  build_runner: ^2.4.7
-  freezed: ^2.4.6
-  json_serializable: ^6.7.1
+  build_runner: ^2.16.0
+  freezed: ^4.0.3
+  json_serializable: ^6.15.0
 ```
 
 ```dart
@@ -273,7 +276,7 @@ part 'user.freezed.dart';
 part 'user.g.dart';
 
 @freezed
-class User with _$User {
+abstract class User with _$User {
   const factory User({
     required int id,
     required String name,
@@ -290,99 +293,83 @@ class User with _$User {
 
 | Package | Android Equivalent | Use Case |
 |---------|-------------------|----------|
-| shared_preferences | SharedPreferences | Simple key-value storage |
-| hive | Room | NoSQL database |
-| sqflite | Room | SQLite database |
-| isar | Realm | High-performance database |
+| shared_preferences | DataStore | Simple key-value storage |
+| hive_ce | - | Key-value object boxes |
+| sqflite | SQLiteOpenHelper | SQLite database |
+| drift | Room | Typed, reactive SQLite |
+
+> The original `hive` (last release 2022) and `isar` (2023) are no longer updated.
+> Use `hive_ce`, the community continuation, or `drift`.
 
 #### shared_preferences
 
 ```yaml
 dependencies:
-  shared_preferences: ^2.2.2
+  shared_preferences: ^2.5.6
 ```
 
 ```dart
+import 'package:shared_preferences/shared_preferences.dart';
+
 class PreferencesService {
-  static const String _keyToken = 'auth_token';
-  static const String _keyUserId = 'user_id';
+  static const _keyTheme = 'theme';
 
-  Future<void> saveToken(String token) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyToken, token);
-  }
+  // Like Jetpack DataStore: every call is async.
+  final _prefs = SharedPreferencesAsync();
 
-  Future<String?> getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyToken);
-  }
+  Future<void> saveTheme(String theme) => _prefs.setString(_keyTheme, theme);
 
-  Future<void> clearAll() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-  }
+  Future<String?> getTheme() => _prefs.getString(_keyTheme);
+
+  Future<void> clearAll() => _prefs.clear();
 }
 ```
 
-#### Hive (Fast NoSQL)
+Don't keep auth tokens here. Use `flutter_secure_storage`.
+
+#### hive_ce
 
 ```yaml
 dependencies:
-  hive: ^2.2.3
-  hive_flutter: ^1.1.0
+  hive_ce: ^2.26.2
+  hive_ce_flutter: ^2.6.2
 
 dev_dependencies:
-  hive_generator: ^2.0.1
-  build_runner: ^2.4.7
+  hive_ce_generator: ^1.12.0
+  build_runner: ^2.16.0
 ```
 
 ```dart
-// 1. Define model
-import 'package:hive/hive.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
-part 'user.g.dart';
+part 'hive.g.dart';
 
-@HiveType(typeId: 0)
-class User extends HiveObject {
-  @HiveField(0)
+// One annotation lists the adapters to generate.
+@GenerateAdapters([AdapterSpec<Contact>()])
+class Contact {
+  Contact({required this.id, required this.name, this.email});
+
   final int id;
-
-  @HiveField(1)
   final String name;
-
-  @HiveField(2)
   final String? email;
-
-  User({required this.id, required this.name, this.email});
 }
 
-// 2. Initialize
-void main() async {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   await Hive.initFlutter();
-  Hive.registerAdapter(UserAdapter());
-  await Hive.openBox<User>('users');
-  runApp(MyApp());
+  Hive.registerAdapter(ContactAdapter());
+  await Hive.openBox<Contact>('contacts');
+  runApp(const MaterialApp(home: Placeholder()));
 }
 
-// 3. Use
-class UserRepository {
-  final Box<User> _box = Hive.box<User>('users');
+class ContactRepository {
+  final Box<Contact> _box = Hive.box<Contact>('contacts');
 
-  Future<void> addUser(User user) async {
-    await _box.put(user.id, user);
-  }
-
-  User? getUser(int id) {
-    return _box.get(id);
-  }
-
-  List<User> getAllUsers() {
-    return _box.values.toList();
-  }
-
-  Future<void> deleteUser(int id) async {
-    await _box.delete(id);
-  }
+  Future<void> add(Contact contact) => _box.put(contact.id, contact);
+  Contact? get(int id) => _box.get(id);
+  List<Contact> getAll() => _box.values.toList();
+  Future<void> delete(int id) => _box.delete(id);
 }
 ```
 
@@ -398,64 +385,62 @@ class UserRepository {
 
 ```yaml
 dependencies:
-  get_it: ^7.6.4
-  injectable: ^2.3.2
+  get_it: ^9.3.0
+  injectable: ^3.0.0
 
 dev_dependencies:
-  injectable_generator: ^2.4.1
-  build_runner: ^2.4.7
+  injectable_generator: ^3.1.0
+  build_runner: ^2.16.0
 ```
 
 ```dart
-// 1. Setup (injection.dart)
+import 'package:dio/dio.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'injection.config.dart';
+
+// 1. Setup
 final getIt = GetIt.instance;
 
 @InjectableInit()
 void configureDependencies() => getIt.init();
 
 // 2. Define dependencies
-@singleton
-class ApiService {
-  final Dio dio;
-  ApiService(this.dio);
+@module
+abstract class NetworkModule {
+  // Like a Hilt @Module for types you don't own
+  @singleton
+  Dio dio() => Dio(BaseOptions(baseUrl: 'https://api.example.com'));
 }
 
-@injectable
-class UserRepository {
-  final ApiService _apiService;
-  UserRepository(this._apiService);
-
-  Future<User> getUser(int id) => _apiService.getUser(id);
+@singleton
+class UserService {
+  UserService(this.dio);
+  final Dio dio;
 }
 
 @injectable
 class UserViewModel {
-  final UserRepository _repository;
-  UserViewModel(this._repository);
-
-  Future<void> loadUser(int id) async {
-    final user = await _repository.getUser(id);
-    // Update state
-  }
+  UserViewModel(this.service);
+  final UserService service;
 }
 
 // 3. Initialize in main
 void main() {
   configureDependencies();
-  runApp(MyApp());
+  runApp(MaterialApp(home: UserScreen()));
 }
 
 // 4. Use
 class UserScreen extends StatelessWidget {
+  UserScreen({super.key});
+
   final viewModel = getIt<UserViewModel>();
 
   @override
-  Widget build(BuildContext context) {
-    // Use viewModel
-  }
+  Widget build(BuildContext context) => const Placeholder();
 }
 ```
 
@@ -470,7 +455,7 @@ class UserScreen extends StatelessWidget {
 
 ```yaml
 dependencies:
-  go_router: ^13.0.0
+  go_router: ^18.2.1
 ```
 
 ```dart
@@ -515,7 +500,7 @@ context.pop();
 
 ```yaml
 dependencies:
-  cached_network_image: ^3.3.1
+  cached_network_image: ^4.1.2
 ```
 
 ```dart
@@ -531,8 +516,8 @@ CachedNetworkImage(
 
 ```yaml
 dependencies:
-  sqflite: ^2.3.0
-  path: ^1.8.3
+  sqflite: ^2.4.8
+  path: ^1.9.1
 ```
 
 ```dart
@@ -602,8 +587,8 @@ class DatabaseService {
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  mockito: ^5.4.4
-  bloc_test: ^9.1.5
+  mocktail: ^1.0.5
+  bloc_test: ^10.0.2
   integration_test:
     sdk: flutter
 ```
@@ -648,7 +633,7 @@ void main() {
 
 ```yaml
 dependencies:
-  intl: ^0.18.1
+  intl: ^0.20.3
 ```
 
 ```dart
@@ -667,7 +652,7 @@ final price = currencyFormatter.format(99.99);  // $99.99
 
 ```yaml
 dependencies:
-  logger: ^2.0.2
+  logger: ^2.8.0
 ```
 
 ```dart
@@ -685,7 +670,7 @@ logger.e('Error message');
 
 ```yaml
 dependencies:
-  equatable: ^2.0.5
+  equatable: ^3.0.0
 ```
 
 ```dart
@@ -696,7 +681,7 @@ class User extends Equatable {
   const User(this.id, this.name);
 
   @override
-  List<Object> get props => [id, name];
+  List<Object?> get props => [id, name];
 }
 
 // Now you get == and hashCode for free
@@ -711,7 +696,7 @@ print(user1 == user2);  // true
 
 ```yaml
 dependencies:
-  rxdart: ^0.27.7
+  rxdart: ^0.28.0
 ```
 
 ```dart
@@ -742,22 +727,23 @@ stream
 
 ```yaml
 dependencies:
-  url_launcher: ^6.2.2  # Open URLs, make calls
-  image_picker: ^1.0.5  # Pick images from gallery/camera
-  path_provider: ^2.1.1  # Get app directories
-  permission_handler: ^11.1.0  # Handle permissions
-  device_info_plus: ^9.1.1  # Device information
-  package_info_plus: ^5.0.1  # App information
+  url_launcher: ^6.3.3  # Open URLs, make calls
+  image_picker: ^1.2.4  # Pick images from gallery/camera
+  path_provider: ^2.1.7  # Get app directories
+  permission_handler: ^13.1.1  # Handle permissions
+  device_info_plus: ^13.3.0  # Device information
+  package_info_plus: ^10.2.2  # App information
+
 ```
 
 ### 13. UI Enhancement
 
 ```yaml
 dependencies:
-  shimmer: ^3.0.0  # Loading skeleton
-  lottie: ^2.7.0  # Lottie animations
-  flutter_svg: ^2.0.9  # SVG support
-  google_fonts: ^6.1.0  # Google Fonts
+  shimmer: ^4.0.0  # Loading skeleton
+  lottie: ^3.8.2  # Lottie animations
+  flutter_svg: ^2.6.0  # SVG support
+  google_fonts: ^9.0.0  # Google Fonts
 ```
 
 ```dart
@@ -780,73 +766,55 @@ Text(
 
 ## Recommended Package Combinations
 
+All of these also need `material_ui`.
+
 ### Minimal App (Simple)
 ```yaml
 dependencies:
   flutter:
     sdk: flutter
-  provider: ^6.1.1
-  http: ^1.1.2
-  shared_preferences: ^2.2.2
+  material_ui: ^1.1.0
+  provider: ^6.1.6
+  http: ^1.7.0
+  shared_preferences: ^2.5.6
 ```
 
 ### Standard App (Recommended)
 ```yaml
 dependencies:
-  # State management
-  provider: ^6.1.1
-
-  # Networking
-  dio: ^5.4.0
-
-  # Serialization
-  json_annotation: ^4.8.1
-  freezed_annotation: ^2.4.1
-
-  # Storage
-  shared_preferences: ^2.2.2
-  hive: ^2.2.3
-
-  # Navigation
-  go_router: ^13.0.0
-
-  # DI
-  get_it: ^7.6.4
-
-  # Utilities
-  equatable: ^2.0.5
-  intl: ^0.18.1
+  material_ui: ^1.1.0
+  flutter_riverpod: ^3.5.0        # State and DI
+  dio: ^5.11.1                    # Networking
+  json_annotation: ^4.12.0        # Serialization
+  freezed_annotation: ^3.1.0
+  shared_preferences: ^2.5.6      # Storage
+  go_router: ^18.2.1              # Navigation
+  intl: ^0.20.3                   # Utilities
 
 dev_dependencies:
-  build_runner: ^2.4.7
-  json_serializable: ^6.7.1
-  freezed: ^2.4.6
+  build_runner: ^2.16.0
+  json_serializable: ^6.15.0
+  freezed: ^4.0.3
+  mocktail: ^1.0.5
 ```
 
 ### Enterprise App (Full-featured)
 ```yaml
 dependencies:
-  # State management
-  riverpod: ^2.4.9
+  material_ui: ^1.1.0
+  flutter_bloc: ^9.1.4            # Strict, traceable state
+  get_it: ^9.3.0                  # DI
+  injectable: ^3.0.0
+  dio: ^5.11.1                    # Networking
+  retrofit: ^4.10.0
+  freezed_annotation: ^3.1.0      # Serialization
+  drift: ^2.36.0                  # Database
+  go_router: ^18.2.1              # Navigation
 
-  # Networking
-  dio: ^5.4.0
-  retrofit: ^4.0.3
-
-  # Serialization
-  freezed_annotation: ^2.4.1
-
-  # Database
-  isar: ^3.1.0
-
-  # DI
-  injectable: ^2.3.2
-
-  # Navigation
-  auto_route: ^7.8.4
-
-  # Testing
-  mockito: ^5.4.4
+dev_dependencies:
+  build_runner: ^2.16.0
+  bloc_test: ^10.0.2
+  mocktail: ^1.0.5
 ```
 
 ## Package Discovery

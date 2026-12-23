@@ -156,8 +156,11 @@ More complex but provides:
 - Better state management
 
 ```dart
-// App structure
+import 'package:material_ui/material_ui.dart';
+
 class MyApp extends StatefulWidget {
+  const MyApp({super.key});
+
   @override
   State<MyApp> createState() => _MyAppState();
 }
@@ -165,42 +168,31 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   String? _selectedUserId;
 
-  void _selectUser(String userId) {
-    setState(() {
-      _selectedUserId = userId;
-    });
-  }
-
-  void _clearSelection() {
-    setState(() {
-      _selectedUserId = null;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
+    final userId = _selectedUserId;
     return MaterialApp(
       home: Navigator(
+        // The back stack is a list that you build from state
         pages: [
           MaterialPage(
-            key: ValueKey('HomePage'),
-            child: HomeScreen(onSelectUser: _selectUser),
-          ),
-          if (_selectedUserId != null)
-            MaterialPage(
-              key: ValueKey('UserPage'),
-              child: UserScreen(
-                userId: _selectedUserId!,
-                onBack: _clearSelection,
+            key: const ValueKey('home'),
+            child: Scaffold(
+              body: TextButton(
+                onPressed: () => setState(() => _selectedUserId = '123'),
+                child: const Text('Open user'),
               ),
             ),
+          ),
+          if (userId != null)
+            MaterialPage(
+              key: const ValueKey('user'),
+              child: Scaffold(appBar: AppBar(title: Text('User $userId'))),
+            ),
         ],
-        onPopPage: (route, result) {
-          if (!route.didPop(result)) {
-            return false;
-          }
-          _clearSelection();
-          return true;
+        // Called after a page is popped, so keep the state in step
+        onDidRemovePage: (page) {
+          if (page.key == const ValueKey('user')) _selectedUserId = null;
         },
       ),
     );
@@ -216,136 +208,178 @@ class _MyAppState extends State<MyApp> {
 
 ```yaml
 dependencies:
-  go_router: ^13.0.0
+  go_router: ^18.2.1
 ```
 
 #### Basic Setup
 
 ```dart
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
-// Define routes
-final GoRouter _router = GoRouter(
+final router = GoRouter(
   initialLocation: '/',
   routes: [
-    GoRoute(
-      path: '/',
-      builder: (context, state) => HomeScreen(),
-    ),
+    GoRoute(path: '/', builder: (context, state) => const Screen('Home')),
     GoRoute(
       path: '/user/:id',
       builder: (context, state) {
         final id = state.pathParameters['id']!;
-        return UserScreen(userId: id);
+        return Screen('User $id');
       },
     ),
     GoRoute(
       path: '/settings',
-      builder: (context, state) => SettingsScreen(),
+      builder: (context, state) => const Screen('Settings'),
       routes: [
         // Nested route: /settings/profile
         GoRoute(
           path: 'profile',
-          builder: (context, state) => ProfileSettingsScreen(),
+          builder: (context, state) => const Screen('Profile'),
+        ),
+      ],
+    ),
+    // Query parameters: /search?q=flutter
+    GoRoute(
+      path: '/search',
+      builder: (context, state) =>
+          Screen('Search ${state.uri.queryParameters['q'] ?? ''}'),
+    ),
+  ],
+  errorBuilder: (context, state) => Screen('${state.error}'),
+);
+
+void main() => runApp(MaterialApp.router(routerConfig: router));
+
+class Screen extends StatelessWidget {
+  const Screen(this.title, {super.key});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: TextButton(
+      onPressed: () async {
+        context.go('/user/123'); // Replace the stack to match the URL
+        context.push('/settings'); // Push on top
+        final color = await context.push<String>('/settings'); // Get a result
+        debugPrint(color);
+        if (context.mounted) context.pop('red'); // Go back with a result
+      },
+      child: const Text('Navigate'),
+    ),
+  );
+}
+```
+
+#### Guards and persistent bottom navigation
+
+```dart
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+// Screen is the small placeholder widget from the basic setup above
+
+final auth = ValueNotifier<bool>(false); // true when signed in
+
+final router = GoRouter(
+  initialLocation: '/home',
+  refreshListenable: auth, // Re-run redirect when auth changes
+  redirect: (context, state) {
+    final goingToLogin = state.matchedLocation == '/login';
+    if (!auth.value && !goingToLogin) return '/login';
+    if (auth.value && goingToLogin) return '/home';
+    return null; // No redirect
+  },
+  routes: [
+    GoRoute(path: '/login', builder: (context, state) => const Screen('Login')),
+    // Bottom navigation with a separate back stack per tab
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, shell) => ScaffoldWithNavBar(shell: shell),
+      branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/home',
+              builder: (context, state) => const Screen('Home'),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/profile',
+              builder: (context, state) => const Screen('Profile'),
+            ),
+          ],
         ),
       ],
     ),
   ],
-  errorBuilder: (context, state) => ErrorScreen(error: state.error),
 );
 
-// Use in app
-class MyApp extends StatelessWidget {
+class ScaffoldWithNavBar extends StatelessWidget {
+  const ScaffoldWithNavBar({super.key, required this.shell});
+
+  final StatefulNavigationShell shell;
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      routerConfig: _router,
+    return Scaffold(
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (index) => shell.goBranch(
+          index,
+          initialLocation: index == shell.currentIndex,
+        ),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
+          NavigationDestination(icon: Icon(Icons.person), label: 'Profile'),
+        ],
+      ),
     );
   }
 }
-
-// Navigate
-context.go('/user/123');  // Replace
-context.push('/settings');  // Push
-context.pop();  // Pop
-```
-
-#### Advanced Features
-
-```dart
-// Query parameters
-GoRoute(
-  path: '/search',
-  builder: (context, state) {
-    final query = state.uri.queryParameters['q'] ?? '';
-    return SearchScreen(query: query);
-  },
-)
-
-// Navigate: context.go('/search?q=flutter')
-
-// Redirect/Guards
-final router = GoRouter(
-  redirect: (context, state) {
-    final loggedIn = // check auth state
-    final goingToLogin = state.matchedLocation == '/login';
-
-    if (!loggedIn && !goingToLogin) {
-      return '/login';
-    }
-    if (loggedIn && goingToLogin) {
-      return '/';
-    }
-    return null;  // No redirect
-  },
-  routes: [...],
-);
-
-// Refresh on state change
-GoRouter.optionURLReflectsImperativeAPIs = true;
-
-final router = GoRouter(
-  refreshListenable: authNotifier,  // Refresh when auth changes
-  routes: [...],
-);
-
-// Shell routes (persistent UI)
-GoRoute(
-  path: '/',
-  builder: (context, state, child) {
-    return ScaffoldWithNavBar(child: child);
-  },
-  routes: [
-    GoRoute(path: 'home', builder: (context, state) => HomeScreen()),
-    GoRoute(path: 'profile', builder: (context, state) => ProfileScreen()),
-  ],
-);
 ```
 
 #### Type-safe Routes
 
+Like Safe Args. Add `go_router_builder` and `build_runner` to `dev_dependencies`, then run
+`dart run build_runner build`.
+
 ```dart
-// Define routes with type safety
-class HomeRoute extends GoRouteData {
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+
+part 'go_typed.g.dart';
+
+@TypedGoRoute<HomeRoute>(
+  path: '/',
+  routes: [TypedGoRoute<UserRoute>(path: 'user/:userId')],
+)
+class HomeRoute extends GoRouteData with $HomeRoute {
   const HomeRoute();
 
   @override
-  Widget build(BuildContext context, GoRouterState state) => HomeScreen();
+  Widget build(BuildContext context, GoRouterState state) =>
+      const Screen('Home');
 }
 
-class UserRoute extends GoRouteData {
-  final int userId;
+class UserRoute extends GoRouteData with $UserRoute {
   const UserRoute({required this.userId});
+  final int userId;
 
   @override
-  Widget build(BuildContext context, GoRouterState state) {
-    return UserScreen(userId: userId);
-  }
+  Widget build(BuildContext context, GoRouterState state) =>
+      Screen('User $userId');
 }
 
-// Navigate
-const HomeRoute().go(context);
-UserRoute(userId: 123).push(context);
+final router = GoRouter(routes: $appRoutes);
+
+// Navigate, with arguments checked by the compiler
+void open(BuildContext context) => const UserRoute(userId: 123).go(context);
 ```
 
 ---
@@ -356,65 +390,54 @@ UserRoute(userId: 123).push(context);
 
 ```yaml
 dependencies:
-  auto_route: ^7.8.4
+  auto_route: ^11.2.0
 
 dev_dependencies:
-  auto_route_generator: ^7.3.2
-  build_runner: ^2.4.7
+  auto_route_generator: ^10.7.0
+  build_runner: ^2.16.0
 ```
 
 ```dart
-// Define routes
 import 'package:auto_route/auto_route.dart';
+import 'package:material_ui/material_ui.dart';
+
+part 'app_router.gr.dart';
 
 @AutoRouterConfig()
-class AppRouter extends $AppRouter {
+class AppRouter extends RootStackRouter {
   @override
   List<AutoRoute> get routes => [
     AutoRoute(page: HomeRoute.page, initial: true),
     AutoRoute(page: UserRoute.page),
-    AutoRoute(page: SettingsRoute.page),
   ];
 }
 
-// Screen with routing annotation
 @RoutePage()
 class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
+
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: ElevatedButton(
-        onPressed: () {
-          context.router.push(UserRoute(userId: 123));
-        },
-        child: Text('Go to User'),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+    body: ElevatedButton(
+      onPressed: () => context.router.push(UserRoute(userId: 123)),
+      child: const Text('Go to user'),
+    ),
+  );
 }
 
 @RoutePage()
 class UserScreen extends StatelessWidget {
+  const UserScreen({super.key, required this.userId});
   final int userId;
 
-  const UserScreen({@PathParam('id') required this.userId});
-
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text('User $userId')),
-    );
-  }
+  Widget build(BuildContext context) =>
+      Scaffold(appBar: AppBar(title: Text('User $userId')));
 }
 
-// Use in app
 void main() {
   final appRouter = AppRouter();
-  runApp(
-    MaterialApp.router(
-      routerConfig: appRouter.config(),
-    ),
-  );
+  runApp(MaterialApp.router(routerConfig: appRouter.config()));
 }
 ```
 
@@ -435,12 +458,12 @@ startActivity(intent)
 val userId = intent.getIntExtra("userId", -1)
 
 // Result
-startActivityForResult(intent, REQUEST_CODE)
-override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-    if (requestCode == REQUEST_CODE && resultCode == RESULT_OK) {
-        val result = data?.getStringExtra("result")
+val launcher = registerForActivityResult(StartActivityForResult()) { result ->
+    if (result.resultCode == RESULT_OK) {
+        val value = result.data?.getStringExtra("result")
     }
 }
+launcher.launch(intent)
 ```
 
 ### Flutter Approach
@@ -571,51 +594,8 @@ class _MainScreenState extends State<MainScreen> {
 
 ### With go_router (Persistent State)
 
-```dart
-class ScaffoldWithNavBar extends StatelessWidget {
-  final Widget child;
-
-  const ScaffoldWithNavBar({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: child,
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _calculateSelectedIndex(context),
-        onTap: (index) => _onItemTapped(index, context),
-        items: [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Search'),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
-        ],
-      ),
-    );
-  }
-
-  int _calculateSelectedIndex(BuildContext context) {
-    final location = GoRouterState.of(context).uri.path;
-    if (location.startsWith('/home')) return 0;
-    if (location.startsWith('/search')) return 1;
-    if (location.startsWith('/profile')) return 2;
-    return 0;
-  }
-
-  void _onItemTapped(int index, BuildContext context) {
-    switch (index) {
-      case 0:
-        context.go('/home');
-        break;
-      case 1:
-        context.go('/search');
-        break;
-      case 2:
-        context.go('/profile');
-        break;
-    }
-  }
-}
-```
+Use `StatefulShellRoute`, shown in "Guards and persistent bottom navigation" above. Each tab
+keeps its own back stack.
 
 ---
 
@@ -638,9 +618,12 @@ class ScaffoldWithNavBar extends StatelessWidget {
 
 ### Flutter with go_router
 
+Flutter passes incoming links to the router by default. HTTPS App Links also need
+`autoVerify` and an `assetlinks.json` file on your domain.
+
 **AndroidManifest.xml:**
 ```xml
-<intent-filter>
+<intent-filter android:autoVerify="true">
     <action android:name="android.intent.action.VIEW" />
     <category android:name="android.intent.category.DEFAULT" />
     <category android:name="android.intent.category.BROWSABLE" />
@@ -737,25 +720,64 @@ showModalBottomSheet(
 
 | Android | Flutter (Navigator 1.0) | Flutter (go_router) |
 |---------|------------------------|---------------------|
-| `startActivity()` | `Navigator.push()` | `context.go()` |
+| `startActivity()` | `Navigator.push()` | `context.push()` or `context.go()` |
 | `finish()` | `Navigator.pop()` | `context.pop()` |
-| `startActivityForResult()` | `await Navigator.push()` | Query params / state |
+| Activity Result API | `await Navigator.push()` | `await context.push<T>()` |
 | Deep linking | Intent filters | Automatic |
 | BackStack | Navigator stack | Router state |
-| SafeArgs | Manual types | Path parameters |
+| SafeArgs | Constructor arguments | `go_router_builder` typed routes |
 
 ---
 
 ## Best Practices
 
 1. **Use go_router for new apps** - Best for most use cases
-2. **Named routes** - More maintainable than anonymous routes
+2. **Avoid `MaterialApp.routes`** - Flutter's docs no longer recommend named routes
 3. **Type safety** - Use typed route parameters
-4. **Handle back button** - Use `WillPopScope` for confirmation
+4. **Handle back button** - Use `PopScope` for confirmation
 5. **Deep linking** - Set up from the start
 6. **Navigation service** - For navigation outside widgets
 7. **Route guards** - Implement authentication checks
 8. **Persistent state** - For bottom nav, use shell routes
+
+### Confirm Before Leaving
+
+```dart
+import 'package:material_ui/material_ui.dart';
+
+// Confirm before leaving (replaces WillPopScope)
+class EditScreen extends StatelessWidget {
+  const EditScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final leave = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Discard changes?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Stay'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        );
+        if (leave == true && context.mounted) Navigator.pop(context);
+      },
+      child: const Scaffold(body: Text('Form')),
+    );
+  }
+}
+```
 
 ### Navigation Service (for non-widget contexts)
 
@@ -790,9 +812,9 @@ navigationService.navigateTo('/home');
 
 **For most developers:**
 
-1. **Start simple**: Navigator 1.0 with named routes
-2. **Scale up**: Move to go_router as app grows
-3. **Enterprise**: Consider auto_route for type safety
+1. **Small app**: `Navigator.push` with `MaterialPageRoute`
+2. **Deep links, web or guards**: go_router
+3. **Code-generated routing**: go_router typed routes, or auto_route
 
 ---
 

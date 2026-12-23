@@ -28,8 +28,9 @@ my_app/
 │   │   │       ├── AndroidManifest.xml
 │   │   │       ├── kotlin/
 │   │   │       └── res/
-│   │   └── build.gradle
-│   └── build.gradle
+│   │   └── build.gradle.kts
+│   ├── build.gradle.kts
+│   └── settings.gradle.kts
 ├── ios/                     # iOS-specific code
 │   ├── Runner/
 │   │   ├── Info.plist
@@ -180,65 +181,56 @@ publish_to: 'none'  # Prevent publishing to pub.dev
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
-  flutter: '>=3.10.0'
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
     sdk: flutter
 
-  # UI
-  cupertino_icons: ^1.0.6
+  # UI (Material and Cupertino are packages, not part of the SDK)
+  material_ui: ^1.1.0
+  cupertino_ui: ^1.1.0
 
-  # State Management
-  provider: ^6.1.1
-  # OR riverpod: ^2.4.9
-  # OR bloc: ^8.1.2
-  # OR get: ^4.6.6
+  # State management (pick one)
+  flutter_riverpod: ^3.5.0
+  # provider: ^6.1.6
+  # flutter_bloc: ^9.1.4
 
-  # Network
-  dio: ^5.4.0
-  http: ^1.1.2
-  retrofit: ^4.0.3
+  # Network and JSON
+  dio: ^5.11.1
+  retrofit: ^4.10.0
+  json_annotation: ^4.12.0
+  freezed_annotation: ^3.1.0
 
-  # JSON Serialization
-  json_annotation: ^4.8.1
-  freezed_annotation: ^2.4.1
+  # Local storage
+  shared_preferences: ^2.5.6
+  sqflite: ^2.4.8
 
-  # Local Storage
-  shared_preferences: ^2.2.2
-  hive: ^2.2.3
-  sqflite: ^2.3.0
-
-  # Navigation
-  go_router: ^13.0.0
-
-  # Dependency Injection
-  get_it: ^7.6.4
-  injectable: ^2.3.2
+  # Navigation and DI
+  go_router: ^18.2.1
+  get_it: ^9.3.0
+  injectable: ^3.0.0
 
   # Utilities
-  intl: ^0.18.1  # Internationalization
-  logger: ^2.0.2
-  equatable: ^2.0.5
+  intl: ^0.20.3
+  logger: ^2.8.0
+  equatable: ^3.0.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_lints: ^6.0.0
 
-  # Linting
-  flutter_lints: ^3.0.1
-
-  # Code Generation
-  build_runner: ^2.4.7
-  json_serializable: ^6.7.1
-  freezed: ^2.4.6
-  injectable_generator: ^2.4.1
-  retrofit_generator: ^8.0.6
+  # Code generation
+  build_runner: ^2.16.0
+  json_serializable: ^6.15.0
+  freezed: ^4.0.3
+  injectable_generator: ^3.1.0
+  retrofit_generator: ^10.3.0
 
   # Testing
-  mockito: ^5.4.4
-  bloc_test: ^9.1.5
+  mocktail: ^1.0.5
+  bloc_test: ^10.0.2
 
 flutter:
   uses-material-design: true
@@ -311,78 +303,63 @@ Located at `android/app/src/main/AndroidManifest.xml`:
 </manifest>
 ```
 
-### build.gradle (app level)
+### build.gradle.kts (app level)
 
-Located at `android/app/build.gradle`:
+Located at `android/app/build.gradle.kts`. New projects use the Kotlin DSL, and the SDK
+versions come from Flutter:
 
-```gradle
+```kotlin
+plugins {
+    id("com.android.application")
+    // Must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
 android {
-    namespace "com.example.myapp"
-    compileSdkVersion 34
-    ndkVersion flutter.ndkVersion
+    namespace = "com.example.myapp"
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
-    }
-
-    kotlinOptions {
-        jvmTarget = '1.8'
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        applicationId "com.example.myapp"
-        minSdkVersion 21
-        targetSdkVersion 34
-        versionCode flutterVersionCode.toInteger()
-        versionName flutterVersionName
-
-        // MultiDex support
-        multiDexEnabled true
-    }
-
-    signingConfigs {
-        release {
-            keyAlias keystoreProperties['keyAlias']
-            keyPassword keystoreProperties['keyPassword']
-            storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
-            storePassword keystoreProperties['storePassword']
-        }
+        applicationId = "com.example.myapp"
+        minSdk = flutter.minSdkVersion
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode   // from `version:` in pubspec.yaml
+        versionName = flutter.versionName
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-        }
-        debug {
-            applicationIdSuffix ".debug"
-            debuggable true
+            // Replace with your release signing config before publishing
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
-    flavorDimensions "environment"
+    flavorDimensions += "environment"
     productFlavors {
-        dev {
-            dimension "environment"
-            applicationIdSuffix ".dev"
+        create("dev") {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
         }
-        staging {
-            dimension "environment"
-            applicationIdSuffix ".staging"
-        }
-        production {
-            dimension "environment"
+        create("production") {
+            dimension = "environment"
         }
     }
 }
 
-dependencies {
-    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
 
-    // Add native Android dependencies here if needed
-    implementation 'com.google.android.material:material:1.11.0'
+flutter {
+    source = "../.."
 }
 ```
 
@@ -443,23 +420,26 @@ class MainActivity : AppCompatActivity() {
 }
 ```
 
+Add the Material package first with `flutter pub add material_ui`. The old
+`package:material_ui/material_ui.dart` import is deprecated.
+
 **Flutter:**
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   runApp(const MyApp());
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({Key? key}) : super(key: key);
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'My App',
       theme: ThemeData(
-        primarySwatch: Colors.blue,
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
       ),
       home: const HomeScreen(),
     );
@@ -481,7 +461,7 @@ lib/
 
 **main_dev.dart:**
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'app.dart';
 import 'core/config/app_config.dart';
 
@@ -636,7 +616,7 @@ class NativeService {
 | Add permission | `AndroidManifest.xml` | `AndroidManifest.xml` (in android/) |
 | Add image | `res/drawable/` | `assets/images/` + pubspec.yaml |
 | App icon | `res/mipmap/` | Use flutter_launcher_icons package |
-| Signing config | `build.gradle` | `android/app/build.gradle` |
+| Signing config | `build.gradle` | `android/app/build.gradle.kts` |
 | ProGuard | `proguard-rules.pro` | Same location in android/ |
 
 ## Next Steps

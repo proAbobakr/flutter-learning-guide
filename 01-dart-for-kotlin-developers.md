@@ -48,9 +48,8 @@ var city = "New York";
 // Late initialization
 late User user;
 
-// Lazy initialization (using getter)
-Database? _database;
-Database get database => _database ??= Database.getInstance();
+// Lazy initialization: runs on first access
+late final database = Database.getInstance();
 ```
 
 ### 2. Null Safety
@@ -87,8 +86,8 @@ final len = name?.length ?? 0;
 // Non-null assertion
 final definiteLength = name!.length;
 
-// Safe cast
-final user = obj as User?;
+// Safe cast. `obj as User?` still throws if obj is another type.
+final user = obj is User ? obj : null;
 ```
 
 ### 3. Functions
@@ -231,13 +230,14 @@ class DatabaseConfig {
 }
 
 // Factory constructor (similar to companion object)
-class User {
-  static User create(String name) => User(name);
+class Account {
+  Account(this.name);
+  final String name;
+
+  static Account create(String name) => Account(name);
 
   // Or using factory
-  factory User.createFactory(String name) {
-    return User(name);
-  }
+  factory Account.guest() => Account("Guest");
 }
 ```
 
@@ -277,7 +277,7 @@ class Car : Vehicle(), Clickable {
 
 **Dart:**
 ```dart
-// Abstract class (Dart doesn't have explicit interfaces)
+// Every class is also an interface; `interface class` can enforce it
 abstract class Clickable {
   void click();
 
@@ -355,9 +355,8 @@ val sum = immutableList.reduce { acc, i -> acc + i }
 **Dart:**
 ```dart
 // List
-final immutableList = const [1, 2, 3];  // Compile-time constant
+const immutableList = [1, 2, 3];  // Compile-time constant
 final list = [1, 2, 3];  // Can't reassign but elements can change
-final List<int> mutableList = [1, 2, 3];
 
 // Map
 final map = const {"a": 1, "b": 2};
@@ -431,13 +430,10 @@ Future<void> loadData() async {
   }
 }
 
-// Parallel execution
+// Parallel execution: a record of futures keeps each type
 Future<int> getTotalData() async {
-  final results = await Future.wait([
-    fetchData1(),
-    fetchData2(),
-  ]);
-  return results[0] + results[1];
+  final (a, b) = await (fetchData1(), fetchData2()).wait;
+  return a + b;
 }
 
 // Stream (similar to Flow)
@@ -525,15 +521,10 @@ when (state) {
 
 **Dart:**
 ```dart
-// Simple enum
-enum State {
-  idle,
-  loading,
-  success,
-  error
-}
+// Simple enum (not `State`, which Flutter already uses)
+enum LoadState { idle, loading, success, error }
 
-// Enhanced enum (Dart 2.17+)
+// Enhanced enum
 enum Color {
   red(0xFF0000),
   green(0x00FF00),
@@ -544,20 +535,15 @@ enum Color {
 }
 
 // Usage
-final state = State.loading;
-switch (state) {
-  case State.idle:
-    print("Idle");
-    break;
-  case State.loading:
-    print("Loading");
-    break;
-  case State.success:
-    print("Success");
-    break;
-  case State.error:
-    print("Error");
-    break;
+void show(LoadState state) {
+  switch (state) {
+    case LoadState.idle:
+      print('Idle'); // No `break` needed
+    case LoadState.loading:
+      print('Loading');
+    case LoadState.success || LoadState.error:
+      print('Done');
+  }
 }
 ```
 
@@ -584,38 +570,31 @@ fun handleResult(result: Result<User>) {
 
 **Dart:**
 ```dart
-// Sealed class (using freezed package recommended)
-// Manual approach:
-abstract class Result<T> {
+// Sealed classes are built into Dart 3
+sealed class Result<T> {
   const Result();
 }
 
-class Success<T> extends Result<T> {
-  final T data;
+final class Success<T> extends Result<T> {
   const Success(this.data);
+  final T data;
 }
 
-class Error<T> extends Result<T> {
+final class Failure<T> extends Result<T> {
+  const Failure(this.exception);
   final Exception exception;
-  const Error(this.exception);
 }
 
-class Loading<T> extends Result<T> {
+final class Loading<T> extends Result<T> {
   const Loading();
 }
 
-// Usage
-void handleResult(Result<User> result) {
-  if (result is Success<User>) {
-    print("Data: ${result.data}");
-  } else if (result is Error) {
-    print("Error: ${result.exception}");
-  } else if (result is Loading) {
-    print("Loading...");
-  }
-}
-
-// Better with freezed package (see Section 5)
+// Exhaustive, like Kotlin's `when`: no `else` needed
+String describe(Result<String> result) => switch (result) {
+  Success(:final data) => 'Data: $data',
+  Failure(:final exception) => 'Error: $exception',
+  Loading() => 'Loading...',
+};
 ```
 
 ## Important Differences

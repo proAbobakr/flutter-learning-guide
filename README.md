@@ -6,6 +6,9 @@ A comprehensive guide to help Kotlin Android developers transition to Flutter an
 
 This guide is specifically designed for Android developers with Kotlin experience who want to learn Flutter and Dart. We'll draw parallels between Android/Kotlin concepts and their Flutter/Dart equivalents to accelerate your learning.
 
+> **Versions:** updated for Flutter 3.50 and Dart 3.14 (December 2026). The rewritten package
+> examples were compiled against these. Other snippets are illustrative and were not compiled.
+
 ## 📱 Example App
 
 [`example_app/`](./example_app/) is a runnable Flutter project (Riverpod, go_router, Dio) that shows these ideas working together.
@@ -87,6 +90,7 @@ flutter create my_first_app
 
 # Run the app
 cd my_first_app
+flutter pub add material_ui
 flutter run
 ```
 

@@ -41,10 +41,10 @@ class MainActivity : AppCompatActivity() {
 ### Flutter App Lifecycle
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class MyApp extends StatefulWidget {
-  const MyApp({Key? key}) : super(key: key);
+  const MyApp({super.key});
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -95,7 +95,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         break;
 
       case AppLifecycleState.hidden:
-        // App is hidden (added in Flutter 3.13)
+        // All views are hidden (just before paused on mobile)
         print('App hidden');
         break;
     }
@@ -107,6 +107,46 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       home: HomeScreen(),
     );
   }
+}
+```
+
+### AppLifecycleListener (shorter alternative)
+
+```dart
+import 'package:material_ui/material_ui.dart';
+
+class LifecycleAware extends StatefulWidget {
+  const LifecycleAware({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<LifecycleAware> createState() => _LifecycleAwareState();
+}
+
+class _LifecycleAwareState extends State<LifecycleAware> {
+  late final AppLifecycleListener _listener;
+
+  @override
+  void initState() {
+    super.initState();
+    // Only override the callbacks you need
+    _listener = AppLifecycleListener(
+      onResume: () => debugPrint('resumed'), // like onResume()
+      onInactive: () => debugPrint('inactive'), // like onPause()
+      onHide: () => debugPrint('hidden'),
+      onPause: () => debugPrint('paused'), // like onStop()
+      onDetach: () => debugPrint('detached'),
+    );
+  }
+
+  @override
+  void dispose() {
+    _listener.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 ```
 
@@ -126,7 +166,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
 ```dart
 class LifecycleDemo extends StatefulWidget {
-  const LifecycleDemo({Key? key}) : super(key: key);
+  const LifecycleDemo({super.key});
 
   @override
   State<LifecycleDemo> createState() {
@@ -200,11 +240,9 @@ class _LifecycleDemoState extends State<LifecycleDemo> {
     super.didUpdateWidget(oldWidget);
     print('6. didUpdateWidget() - Called when widget configuration changes');
 
-    // Use when parent rebuilds with new configuration
-    // Compare oldWidget with widget to detect changes
-    if (oldWidget.key != widget.key) {
-      // Handle configuration change
-    }
+    // Use when the parent rebuilds with new configuration.
+    // Compare fields, e.g. if (oldWidget.userId != widget.userId) reload();
+    // (The key is always the same here, or Flutter would create a new State.)
   }
 
   @override
@@ -251,11 +289,11 @@ class _LifecycleDemoState extends State<LifecycleDemo> {
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                   Constructor                        │
+│                 createState()                        │
 └────────────────────┬────────────────────────────────┘
                      │
 ┌────────────────────▼────────────────────────────────┐
-│                 createState()                        │
+│                State constructor                     │
 └────────────────────┬────────────────────────────────┘
                      │
 ┌────────────────────▼────────────────────────────────┐
@@ -338,13 +376,14 @@ class MainActivity : AppCompatActivity() {
 ```dart
 // Flutter StatefulWidget
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({Key? key}) : super(key: key);
+  const HomeScreen({super.key});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late AnimationController _controller;
   late StreamSubscription _subscription;
 
@@ -352,7 +391,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     // Similar to onCreate()
-    _controller = AnimationController(vsync: this);
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 1),
+    );
 
     // Register app lifecycle observer
     WidgetsBinding.instance.addObserver(this);
@@ -527,7 +569,7 @@ override fun onConfigurationChanged(newConfig: Configuration) {
 @override
 Widget build(BuildContext context) {
   // Build is called on configuration changes automatically
-  final orientation = MediaQuery.of(context).orientation;
+  final orientation = MediaQuery.orientationOf(context);
 
   if (orientation == Orientation.landscape) {
     return buildLandscapeLayout();
@@ -545,7 +587,7 @@ Widget build(BuildContext context) {
 class WelcomeText extends StatelessWidget {
   final String name;
 
-  const WelcomeText({Key? key, required this.name}) : super(key: key);
+  const WelcomeText({super.key, required this.name});
 
   @override
   Widget build(BuildContext context) {
@@ -564,7 +606,7 @@ class WelcomeText extends StatelessWidget {
 ```dart
 // Use when widget needs to maintain and update state
 class Counter extends StatefulWidget {
-  const Counter({Key? key}) : super(key: key);
+  const Counter({super.key});
 
   @override
   State<Counter> createState() => _CounterState();
@@ -608,7 +650,8 @@ class ResourceScreen extends StatefulWidget {
   State<ResourceScreen> createState() => _ResourceScreenState();
 }
 
-class _ResourceScreenState extends State<ResourceScreen> {
+class _ResourceScreenState extends State<ResourceScreen>
+    with SingleTickerProviderStateMixin {
   late TextEditingController _textController;
   late AnimationController _animController;
   late StreamSubscription _subscription;

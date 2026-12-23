@@ -109,7 +109,7 @@ class _CounterScreenState extends State<CounterScreen> {
 
 ```yaml
 dependencies:
-  provider: ^6.1.1
+  provider: ^6.1.6
 ```
 
 ### Basic Example
@@ -278,48 +278,48 @@ class UserProfileScreen extends StatelessWidget {
 
 ```yaml
 dependencies:
-  flutter_riverpod: ^2.4.9
+  flutter_riverpod: ^3.5.0
 ```
 
 ### Basic Example
 
 ```dart
-// 1. Define provider (no BuildContext needed!)
-final counterProvider = StateNotifierProvider<CounterNotifier, int>((ref) {
-  return CounterNotifier();
-});
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-class CounterNotifier extends StateNotifier<int> {
-  CounterNotifier() : super(0);
+// 1. A Notifier holds the state (like a ViewModel)
+class CounterNotifier extends Notifier<int> {
+  @override
+  int build() => 0; // Initial state
 
   void increment() => state++;
   void decrement() => state--;
   void reset() => state = 0;
 }
 
-// 2. Wrap app with ProviderScope
+final counterProvider = NotifierProvider<CounterNotifier, int>(
+  CounterNotifier.new,
+);
+
+// 2. Wrap the app with ProviderScope
 void main() {
-  runApp(
-    ProviderScope(
-      child: MyApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: MaterialApp(home: CounterScreen())));
 }
 
 // 3. Consume with ConsumerWidget
 class CounterScreen extends ConsumerWidget {
+  const CounterScreen({super.key});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final count = ref.watch(counterProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text('Counter')),
-      body: Center(
-        child: Text('Count: $count'),
-      ),
+      appBar: AppBar(title: const Text('Counter')),
+      body: Center(child: Text('Count: $count')),
       floatingActionButton: FloatingActionButton(
         onPressed: () => ref.read(counterProvider.notifier).increment(),
-        child: Icon(Icons.add),
+        child: const Icon(Icons.add),
       ),
     );
   }
@@ -328,77 +328,67 @@ class CounterScreen extends ConsumerWidget {
 
 ### Advanced Example
 
+`Profile` is the freezed model from [Section 6](./06-network-layer.md).
+
 ```dart
-// User state
-@freezed
-class UserState with _$UserState {
-  const factory UserState.initial() = _Initial;
-  const factory UserState.loading() = _Loading;
-  const factory UserState.loaded(User user) = _Loaded;
-  const factory UserState.error(String message) = _Error;
-}
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-// User provider
-final userProvider = StateNotifierProvider.autoDispose
-    .family<UserNotifier, UserState, int>((ref, userId) {
-  return UserNotifier(ref.read(userRepositoryProvider), userId);
-});
+import 'models.dart';
+import 'user_repository.dart';
 
-class UserNotifier extends StateNotifier<UserState> {
-  final UserRepository _repository;
-  final int _userId;
+final userRepositoryProvider = Provider((ref) => UserRepository());
 
-  UserNotifier(this._repository, this._userId)
-      : super(const UserState.initial()) {
-    loadUser();
-  }
+// AsyncNotifier covers loading, data and error for you.
+class UserNotifier extends AsyncNotifier<Profile> {
+  UserNotifier(this.userId); // A "family" argument arrives here
 
-  Future<void> loadUser() async {
-    state = const UserState.loading();
-    try {
-      final user = await _repository.getUser(_userId);
-      state = UserState.loaded(user);
-    } catch (e) {
-      state = UserState.error(e.toString());
-    }
-  }
-}
-
-// Usage
-class UserProfileScreen extends ConsumerWidget {
   final int userId;
 
-  const UserProfileScreen({required this.userId});
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final userState = ref.watch(userProvider(userId));
+  Future<Profile> build() =>
+      ref.watch(userRepositoryProvider).getUser(userId);
 
-    return userState.when(
-      initial: () => SizedBox(),
-      loading: () => Center(child: CircularProgressIndicator()),
-      loaded: (user) => Column(
-        children: [
-          Text('Name: ${user.name}'),
-          Text('Email: ${user.email}'),
-        ],
-      ),
-      error: (message) => Center(child: Text('Error: $message')),
+  Future<void> rename(String name) async {
+    final current = await future;
+    state = await AsyncValue.guard(
+      () => ref
+          .read(userRepositoryProvider)
+          .updateUser(current.copyWith(name: name)),
     );
   }
 }
 
-// Combining providers
-final userPostsProvider = FutureProvider.autoDispose
-    .family<List<Post>, int>((ref, userId) async {
-  // Automatically refetches if user changes
-  final user = ref.watch(userProvider(userId));
+final userProvider = AsyncNotifierProvider.autoDispose
+    .family<UserNotifier, Profile, int>(UserNotifier.new);
 
-  return user.maybeWhen(
-    loaded: (user) => ref.read(postRepositoryProvider).getUserPosts(user.id),
-    orElse: () => [],
-  );
+// One provider depending on another: re-runs when the user changes.
+final userPostsProvider = FutureProvider.autoDispose.family<List<String>, int>((
+  ref,
+  userId,
+) async {
+  final user = await ref.watch(userProvider(userId).future);
+  return ref.watch(userRepositoryProvider).getUserPosts(user.id);
 });
+
+class UserProfileScreen extends ConsumerWidget {
+  const UserProfileScreen({super.key, required this.userId});
+
+  final int userId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(userProvider(userId));
+
+    return switch (user) {
+      AsyncValue(:final value?) => Column(
+        children: [Text('Name: ${value.name}'), Text('Email: ${value.email}')],
+      ),
+      AsyncValue(:final error?) => Center(child: Text('Error: $error')),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
+  }
+}
 ```
 
 **Pros:**
@@ -408,6 +398,11 @@ final userPostsProvider = FutureProvider.autoDispose
 - ✅ Automatic disposal
 - ✅ Provider dependencies
 - ✅ Family and autoDispose modifiers
+- ✅ Built-in `AsyncValue` for loading and errors
+
+> Riverpod 3 changed the API. `StateNotifierProvider`, which many tutorials still use, now
+> lives in `package:flutter_riverpod/legacy.dart`. Failed providers are also retried
+> automatically; pass `retry: (_, _) => null` to `ProviderScope` to turn that off.
 
 **Cons:**
 - ❌ Steeper learning curve than Provider
@@ -423,78 +418,57 @@ final userPostsProvider = FutureProvider.autoDispose
 
 ```yaml
 dependencies:
-  flutter_bloc: ^8.1.3
+  flutter_bloc: ^9.1.4
 ```
 
 ### Basic Example
 
 ```dart
-// 1. Define events
-abstract class CounterEvent {}
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
-class IncrementEvent extends CounterEvent {}
-class DecrementEvent extends CounterEvent {}
-class ResetEvent extends CounterEvent {}
+// 1. Events (a sealed class, like in Kotlin)
+sealed class CounterEvent {}
 
-// 2. Define states
-abstract class CounterState {
-  final int count;
-  CounterState(this.count);
-}
+final class Incremented extends CounterEvent {}
 
-class CounterInitial extends CounterState {
-  CounterInitial() : super(0);
-}
+final class Decremented extends CounterEvent {}
 
-class CounterUpdated extends CounterState {
-  CounterUpdated(int count) : super(count);
-}
+final class Reset extends CounterEvent {}
 
-// 3. Create Bloc
-class CounterBloc extends Bloc<CounterEvent, CounterState> {
-  CounterBloc() : super(CounterInitial()) {
-    on<IncrementEvent>((event, emit) {
-      emit(CounterUpdated(state.count + 1));
-    });
-
-    on<DecrementEvent>((event, emit) {
-      emit(CounterUpdated(state.count - 1));
-    });
-
-    on<ResetEvent>((event, emit) {
-      emit(CounterInitial());
-    });
+// 2. Bloc: events in, states out. Here the state is just an int.
+class CounterBloc extends Bloc<CounterEvent, int> {
+  CounterBloc() : super(0) {
+    on<Incremented>((event, emit) => emit(state + 1));
+    on<Decremented>((event, emit) => emit(state - 1));
+    on<Reset>((event, emit) => emit(0));
   }
 }
 
-// 4. Provide Bloc
+// 3. Provide the Bloc
 void main() {
   runApp(
     BlocProvider(
       create: (context) => CounterBloc(),
-      child: MyApp(),
+      child: const MaterialApp(home: CounterScreen()),
     ),
   );
 }
 
-// 5. Consume with BlocBuilder
+// 4. Consume with BlocBuilder
 class CounterScreen extends StatelessWidget {
+  const CounterScreen({super.key});
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Counter')),
-      body: BlocBuilder<CounterBloc, CounterState>(
-        builder: (context, state) {
-          return Center(
-            child: Text('Count: ${state.count}'),
-          );
-        },
+      appBar: AppBar(title: const Text('Counter')),
+      body: BlocBuilder<CounterBloc, int>(
+        builder: (context, count) => Center(child: Text('Count: $count')),
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          context.read<CounterBloc>().add(IncrementEvent());
-        },
-        child: Icon(Icons.add),
+        onPressed: () => context.read<CounterBloc>().add(Incremented()),
+        child: const Icon(Icons.add),
       ),
     );
   }
@@ -504,112 +478,89 @@ class CounterScreen extends StatelessWidget {
 ### Advanced Example (Real-world)
 
 ```dart
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'models.dart';
+import 'user_repository.dart';
+
 // Events
-abstract class UserEvent {}
+sealed class UserEvent {}
 
-class LoadUserEvent extends UserEvent {
+final class UserRequested extends UserEvent {
+  UserRequested(this.userId);
   final int userId;
-  LoadUserEvent(this.userId);
 }
 
-class UpdateUserEvent extends UserEvent {
-  final User user;
-  UpdateUserEvent(this.user);
-}
-
-class LogoutEvent extends UserEvent {}
+final class LoggedOut extends UserEvent {}
 
 // States
-abstract class UserState {}
+sealed class UserState {}
 
-class UserInitial extends UserState {}
+final class UserInitial extends UserState {}
 
-class UserLoading extends UserState {}
+final class UserLoading extends UserState {}
 
-class UserLoaded extends UserState {
-  final User user;
+final class UserLoaded extends UserState {
   UserLoaded(this.user);
+  final Profile user;
 }
 
-class UserError extends UserState {
-  final String message;
+final class UserError extends UserState {
   UserError(this.message);
+  final String message;
 }
 
 // Bloc
 class UserBloc extends Bloc<UserEvent, UserState> {
+  UserBloc(this._repository) : super(UserInitial()) {
+    on<UserRequested>(_onRequested);
+    on<LoggedOut>((event, emit) => emit(UserInitial()));
+  }
+
   final UserRepository _repository;
 
-  UserBloc(this._repository) : super(UserInitial()) {
-    on<LoadUserEvent>(_onLoadUser);
-    on<UpdateUserEvent>(_onUpdateUser);
-    on<LogoutEvent>(_onLogout);
-  }
-
-  Future<void> _onLoadUser(
-    LoadUserEvent event,
+  Future<void> _onRequested(
+    UserRequested event,
     Emitter<UserState> emit,
   ) async {
     emit(UserLoading());
     try {
-      final user = await _repository.getUser(event.userId);
-      emit(UserLoaded(user));
+      emit(UserLoaded(await _repository.getUser(event.userId)));
     } catch (e) {
-      emit(UserError(e.toString()));
+      emit(UserError('$e'));
     }
-  }
-
-  Future<void> _onUpdateUser(
-    UpdateUserEvent event,
-    Emitter<UserState> emit,
-  ) async {
-    emit(UserLoading());
-    try {
-      final user = await _repository.updateUser(event.user);
-      emit(UserLoaded(user));
-    } catch (e) {
-      emit(UserError(e.toString()));
-    }
-  }
-
-  void _onLogout(LogoutEvent event, Emitter<UserState> emit) {
-    emit(UserInitial());
   }
 }
 
-// Usage with BlocConsumer (builder + listener)
+// BlocConsumer = builder (UI) + listener (one-off effects)
 class UserProfileScreen extends StatelessWidget {
+  const UserProfileScreen({super.key});
+
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<UserBloc, UserState>(
       listener: (context, state) {
-        if (state is UserError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message)),
-          );
+        if (state case UserError(:final message)) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
         }
       },
-      builder: (context, state) {
-        if (state is UserLoading) {
-          return Center(child: CircularProgressIndicator());
-        }
-
-        if (state is UserLoaded) {
-          return Column(
-            children: [
-              Text('Name: ${state.user.name}'),
-              Text('Email: ${state.user.email}'),
-              ElevatedButton(
-                onPressed: () {
-                  context.read<UserBloc>().add(LogoutEvent());
-                },
-                child: Text('Logout'),
-              ),
-            ],
-          );
-        }
-
-        return Center(child: Text('No user'));
+      // The compiler checks that every state is handled.
+      builder: (context, state) => switch (state) {
+        UserInitial() || UserError() => const Center(child: Text('No user')),
+        UserLoading() => const Center(child: CircularProgressIndicator()),
+        UserLoaded(:final user) => Column(
+          children: [
+            Text('Name: ${user.name}'),
+            Text('Email: ${user.email}'),
+            ElevatedButton(
+              onPressed: () => context.read<UserBloc>().add(LoggedOut()),
+              child: const Text('Logout'),
+            ),
+          ],
+        ),
       },
     );
   }
@@ -621,7 +572,7 @@ class UserProfileScreen extends StatelessWidget {
 - ✅ Predictable state changes
 - ✅ Excellent for complex state
 - ✅ Great testing support
-- ✅ Time-travel debugging
+- ✅ Every change is traceable with a `BlocObserver`
 
 **Cons:**
 - ❌ Lots of boilerplate
@@ -638,7 +589,7 @@ class UserProfileScreen extends StatelessWidget {
 
 ```yaml
 dependencies:
-  get: ^4.6.6
+  get: ^4.7.3
 ```
 
 ### Basic Example
@@ -774,48 +725,51 @@ Get.snackbar('Success', 'User updated');  // Show snackbar
 
 ```yaml
 dependencies:
-  mobx: ^2.3.0
-  flutter_mobx: ^2.2.0
+  mobx: ^2.8.1
+  flutter_mobx: ^2.5.1
 
 dev_dependencies:
-  build_runner: ^2.4.7
-  mobx_codegen: ^2.6.0
+  build_runner: ^2.16.0
+  mobx_codegen: ^2.8.1
 ```
 
 ```dart
-// Store
+import 'package:flutter_mobx/flutter_mobx.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mobx/mobx.dart';
 
 part 'counter_store.g.dart';
 
-class CounterStore = _CounterStore with _$CounterStore;
+class CounterStore = CounterStoreBase with _$CounterStore;
 
-abstract class _CounterStore with Store {
+abstract class CounterStoreBase with Store {
   @observable
   int count = 0;
 
   @action
-  void increment() {
-    count++;
-  }
+  void increment() => count++;
 
   @action
-  void decrement() {
-    count--;
-  }
+  void decrement() => count--;
 
   @computed
   bool get isEven => count % 2 == 0;
 }
 
-// Usage
-class CounterScreen extends StatelessWidget {
+class CounterScreen extends StatefulWidget {
+  const CounterScreen({super.key});
+
+  @override
+  State<CounterScreen> createState() => _CounterScreenState();
+}
+
+class _CounterScreenState extends State<CounterScreen> {
   final store = CounterStore();
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Counter')),
+      appBar: AppBar(title: const Text('Counter')),
       body: Center(
         child: Observer(
           builder: (_) => Column(
@@ -828,7 +782,7 @@ class CounterScreen extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: store.increment,
-        child: Icon(Icons.add),
+        child: const Icon(Icons.add),
       ),
     );
   }
@@ -886,7 +840,7 @@ class CounterScreen extends StatelessWidget {
 - Large enterprise apps
 - Complex business logic
 - Team needs strict patterns
-- Time-travel debugging needed
+- Every state change must be traceable
 
 ### Use GetX when:
 - Rapid prototyping
@@ -903,14 +857,14 @@ class CounterScreen extends StatelessWidget {
 
 **For most developers:**
 
-1. **Start with Provider** - Easy to learn, official support
-2. **Graduate to Riverpod** - When you need more features
-3. **Consider BLoC** - For very large/complex apps
+1. **Learn `setState` and `ChangeNotifier` first.** Flutter's architecture guide builds MVVM on them, with Provider for dependency injection
+2. **Use Riverpod** when you want compile-time safety and built-in async state
+3. **Consider BLoC** for large teams that want strict event and state patterns
 
 **Migration path:**
 ```
 setState → Provider → Riverpod
-                    ↘ BLoC (for complex apps)
+                    ↘ BLoC (for strict patterns)
 ```
 
 ## Real-world Example Comparison

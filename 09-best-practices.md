@@ -20,7 +20,7 @@ Widget build(BuildContext context) {
 **✅ Good:**
 ```dart
 Widget build(BuildContext context) {
-  return const Container(
+  return const Center(  // Container has no const constructor
     child: Text('Hello'),
   );
 }
@@ -68,7 +68,7 @@ class HomeScreen extends StatelessWidget {
 }
 
 class UserHeader extends StatelessWidget {
-  const UserHeader({Key? key}) : super(key: key);
+  const UserHeader({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -174,7 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
 class CounterDisplay extends StatelessWidget {
   final int counter;
 
-  const CounterDisplay({Key? key, required this.counter}) : super(key: key);
+  const CounterDisplay({super.key, required this.counter});
 
   @override
   Widget build(BuildContext context) {
@@ -302,12 +302,12 @@ class UserRepository {}
 String userName = 'John';
 void fetchUserData() {}
 
-// Constants: lowerCamelCase or UPPER_SNAKE_CASE
+// Constants: lowerCamelCase (not UPPER_SNAKE_CASE as in Kotlin)
 const double defaultPadding = 16.0;
-const int MAX_RETRY_COUNT = 3;
+const int maxRetryCount = 3;
 
 // Private: prefix with _
-String _privateVariable;
+String _privateVariable = '';
 void _privateMethod() {}
 ```
 
@@ -404,35 +404,32 @@ class UserScreen extends StatelessWidget {
 void main() {
   group('UserRepository', () {
     late UserRepository repository;
-    late MockApiClient mockApiClient;
+    late MockApiClient api;  // class MockApiClient extends Mock implements ApiClient {}
 
     setUp(() {
-      mockApiClient = MockApiClient();
-      repository = UserRepository(mockApiClient);
+      api = MockApiClient();
+      repository = UserRepository(api);
     });
 
     test('getUser returns user on success', () async {
       // Arrange
-      final user = User(id: 1, name: 'John');
-      when(mockApiClient.get(any)).thenAnswer((_) async => user);
+      const user = User(id: 1, name: 'John');
+      when(() => api.fetchUser(1)).thenAnswer((_) async => user);
 
       // Act
       final result = await repository.getUser(1);
 
       // Assert
       expect(result, user);
-      verify(mockApiClient.get('/users/1')).called(1);
+      verify(() => api.fetchUser(1)).called(1);
     });
 
     test('getUser throws exception on failure', () async {
-      // Arrange
-      when(mockApiClient.get(any)).thenThrow(Exception('Network error'));
+      // Use thenAnswer for async errors; thenThrow throws immediately
+      when(() => api.fetchUser(1))
+          .thenAnswer((_) async => throw Exception('Network error'));
 
-      // Act & Assert
-      expect(
-        () => repository.getUser(1),
-        throwsException,
-      );
+      expect(repository.getUser(1), throwsException);
     });
   });
 }
@@ -539,13 +536,13 @@ void main() {
 Future<User> loadUser(int id) async {
   try {
     return await _repository.getUser(id);
-  } on NetworkException catch (e) {
+  } on NetworkException {
     _showError('No internet connection');
     rethrow;
-  } on UnauthorizedException catch (e) {
+  } on UnauthorizedException {
     _navigateToLogin();
     rethrow;
-  } on NotFoundException catch (e) {
+  } on NotFoundException {
     _showError('User not found');
     rethrow;
   } catch (e) {
@@ -558,18 +555,30 @@ Future<User> loadUser(int id) async {
 ### 2. Global Error Handler
 
 ```dart
+import 'dart:ui';
+
+import 'package:material_ui/material_ui.dart';
+
+void report(Object error, StackTrace? stack) {
+  // Send to your crash reporting service
+}
+
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Errors thrown while building, laying out and painting
   FlutterError.onError = (details) {
-    // Log to crash reporting service
-    FirebaseCrashlytics.instance.recordFlutterError(details);
+    FlutterError.presentError(details);
+    report(details.exception, details.stack);
   };
 
-  runZonedGuarded(() {
-    runApp(MyApp());
-  }, (error, stack) {
-    // Handle async errors
-    FirebaseCrashlytics.instance.recordError(error, stack);
-  });
+  // Uncaught async errors
+  PlatformDispatcher.instance.onError = (error, stack) {
+    report(error, stack);
+    return true;
+  };
+
+  runApp(const MaterialApp(home: Placeholder()));
 }
 ```
 
@@ -642,7 +651,7 @@ Future<void> saveData() async {
 ```dart
 Future<void> saveData() async {
   await repository.save(data);
-  if (mounted) {  // Check if still mounted
+  if (context.mounted) {  // Check if still mounted
     Navigator.pop(context);
   }
 }
@@ -685,13 +694,13 @@ Widget build(BuildContext context) {
 **✅ Good:**
 ```dart
 @override
-Widget build(BuildContext context) {
-  if (someCondition) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      setState(() {});
-    });
-  }
-  return Container();
+void initState() {
+  super.initState();
+  // Run once, after the first frame. Scheduling this from build()
+  // with setState() inside would rebuild forever.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) setState(() {});
+  });
 }
 ```
 
@@ -729,7 +738,7 @@ void dispose() {
 
 ```dart
 // ❌ Bad
-SharedPreferences.setString('password', password);
+await SharedPreferencesAsync().setString('password', password);
 
 // ✅ Good: Use flutter_secure_storage
 final storage = FlutterSecureStorage();
@@ -750,7 +759,7 @@ String? validateEmail(String? value) {
   return null;
 }
 
-TextField(
+TextFormField(  // TextField has no validator
   validator: validateEmail,
 )
 ```
@@ -784,7 +793,7 @@ IconButton(
 // Proper text scaling
 Text(
   'Hello',
-  style: Theme.of(context).textTheme.headline6,  // Respects user font size
+  style: Theme.of(context).textTheme.titleLarge,  // Respects user font size
 )
 ```
 
@@ -842,7 +851,7 @@ Then use DevTools for detailed profiling.
 flutter analyze
 
 # Format code
-flutter format .
+dart format .
 
 # Check dependencies
 flutter pub outdated
@@ -851,10 +860,10 @@ flutter pub outdated
 flutter clean
 
 # Generate icons
-flutter pub run flutter_launcher_icons:main
+dart run flutter_launcher_icons
 
 # Generate splash screen
-flutter pub run flutter_native_splash:create
+dart run flutter_native_splash:create
 ```
 
 ---
@@ -880,9 +889,9 @@ linter:
 
 ```yaml
 dev_dependencies:
-  build_runner: ^2.4.7
-  json_serializable: ^6.7.1
-  freezed: ^2.4.6
+  build_runner: ^2.16.0
+  json_serializable: ^6.15.0
+  freezed: ^4.0.3
 ```
 
 ### 3. Write Documentation

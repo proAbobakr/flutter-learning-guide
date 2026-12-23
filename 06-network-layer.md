@@ -12,7 +12,7 @@ Building a robust network layer is crucial for any app. This section covers HTTP
 
 ```yaml
 dependencies:
-  http: ^1.1.2
+  http: ^1.7.0
 ```
 
 ```dart
@@ -60,7 +60,7 @@ class ApiService {
 
 ```yaml
 dependencies:
-  dio: ^5.4.0
+  dio: ^5.11.1
 ```
 
 ## Complete Network Layer Architecture
@@ -71,8 +71,7 @@ dependencies:
 lib/
 ├── data/
 │   ├── models/
-│   │   ├── user_model.dart
-│   │   └── response_wrapper.dart
+│   │   └── models.dart
 │   ├── api/
 │   │   ├── api_client.dart
 │   │   ├── api_endpoints.dart
@@ -85,28 +84,28 @@ lib/
 ### Step 1: Define Models
 
 ```dart
-// data/models/user_model.dart
+// data/models/models.dart
 import 'package:freezed_annotation/freezed_annotation.dart';
 
-part 'user_model.freezed.dart';
-part 'user_model.g.dart';
+part 'models.freezed.dart';
+part 'models.g.dart';
 
 @freezed
-class User with _$User {
-  const factory User({
+abstract class Profile with _$Profile {
+  const factory Profile({
     required int id,
     required String name,
     required String email,
     @JsonKey(name: 'phone_number') String? phoneNumber,
     @JsonKey(name: 'created_at') DateTime? createdAt,
-  }) = _User;
+  }) = _Profile;
 
-  factory User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);
+  factory Profile.fromJson(Map<String, dynamic> json) =>
+      _$ProfileFromJson(json);
 }
 
-// Generic response wrapper
-@freezed
-class ApiResponse<T> with _$ApiResponse<T> {
+@Freezed(genericArgumentFactories: true)
+abstract class ApiResponse<T> with _$ApiResponse<T> {
   const factory ApiResponse({
     required bool success,
     String? message,
@@ -117,10 +116,11 @@ class ApiResponse<T> with _$ApiResponse<T> {
   factory ApiResponse.fromJson(
     Map<String, dynamic> json,
     T Function(Object? json) fromJsonT,
-  ) =>
-      _$ApiResponseFromJson(json, fromJsonT);
+  ) => _$ApiResponseFromJson(json, fromJsonT);
 }
 ```
+
+The rest of this section uses `Profile` as the user model.
 
 ### Step 2: API Endpoints
 
@@ -149,53 +149,31 @@ class ApiEndpoints {
 
 ```dart
 // data/api/api_error.dart
-class ApiError implements Exception {
+/// Sealed, so a `switch` over it must handle every case.
+sealed class ApiError implements Exception {
+  const ApiError(this.message, {this.statusCode});
+
   final String message;
   final int? statusCode;
-  final String? errorCode;
-  final dynamic data;
-
-  ApiError({
-    required this.message,
-    this.statusCode,
-    this.errorCode,
-    this.data,
-  });
 
   @override
   String toString() => message;
 }
 
-class NetworkError extends ApiError {
-  NetworkError({String? message})
-      : super(
-          message: message ?? 'No internet connection',
-          statusCode: -1,
-        );
+final class NetworkError extends ApiError {
+  const NetworkError() : super('No internet connection');
 }
 
-class TimeoutError extends ApiError {
-  TimeoutError({String? message})
-      : super(
-          message: message ?? 'Request timeout',
-          statusCode: -2,
-        );
+final class TimeoutError extends ApiError {
+  const TimeoutError() : super('Request timeout');
 }
 
-class UnauthorizedError extends ApiError {
-  UnauthorizedError({String? message})
-      : super(
-          message: message ?? 'Unauthorized',
-          statusCode: 401,
-        );
+final class UnauthorizedError extends ApiError {
+  const UnauthorizedError() : super('Unauthorized', statusCode: 401);
 }
 
-class ServerError extends ApiError {
-  ServerError({String? message})
-      : super(
-          message: message ?? 'Server error',
-          statusCode: 500,
-        );
+final class ServerError extends ApiError {
+  const ServerError(super.message, {super.statusCode});
 }
 ```
 
@@ -204,111 +182,91 @@ class ServerError extends ApiError {
 ```dart
 // data/api/api_interceptors.dart
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
-class AuthInterceptor extends Interceptor {
-  final TokenManager _tokenManager;
+abstract interface class TokenManager {
+  Future<String?> getToken();
+  Future<String?> refreshToken();
+  Future<void> clearToken();
+}
 
-  AuthInterceptor(this._tokenManager);
+/// QueuedInterceptor handles one request at a time, so ten failing calls
+/// don't start ten token refreshes (like OkHttp's synchronized Authenticator).
+class AuthInterceptor extends QueuedInterceptor {
+  AuthInterceptor(this._tokens, this._retryClient);
+
+  final TokenManager _tokens;
+  final Dio _retryClient; // A Dio without this interceptor
 
   @override
-  void onRequest(
+  Future<void> onRequest(
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final token = await _tokenManager.getToken();
-    if (token != null) {
-      options.headers['Authorization'] = 'Bearer $token';
+    final token = await _tokens.getToken();
+    if (token != null) options.headers['Authorization'] = 'Bearer $token';
+    handler.next(options);
+  }
+
+  @override
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    if (err.response?.statusCode != 401) return handler.next(err);
+    try {
+      final token = await _tokens.refreshToken();
+      if (token == null) return handler.next(err);
+      err.requestOptions.headers['Authorization'] = 'Bearer $token';
+      handler.resolve(await _retryClient.fetch(err.requestOptions));
+    } catch (_) {
+      await _tokens.clearToken(); // Then send the user to login
+      handler.next(err);
     }
-    return handler.next(options);
-  }
-
-  @override
-  void onError(DioException err, ErrorInterceptorHandler handler) async {
-    if (err.response?.statusCode == 401) {
-      // Try to refresh token
-      try {
-        final newToken = await _tokenManager.refreshToken();
-        if (newToken != null) {
-          // Retry request with new token
-          final opts = err.requestOptions;
-          opts.headers['Authorization'] = 'Bearer $newToken';
-
-          final dio = Dio();
-          final response = await dio.fetch(opts);
-          return handler.resolve(response);
-        }
-      } catch (e) {
-        // Refresh failed, logout user
-        await _tokenManager.clearToken();
-        // Navigate to login
-      }
-    }
-    return handler.next(err);
-  }
-}
-
-class LoggingInterceptor extends Interceptor {
-  @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    print('REQUEST[${options.method}] => PATH: ${options.path}');
-    print('Headers: ${options.headers}');
-    print('Data: ${options.data}');
-    return super.onRequest(options, handler);
-  }
-
-  @override
-  void onResponse(Response response, ResponseInterceptorHandler handler) {
-    print(
-      'RESPONSE[${response.statusCode}] => PATH: ${response.requestOptions.path}',
-    );
-    print('Data: ${response.data}');
-    return super.onResponse(response, handler);
-  }
-
-  @override
-  void onError(DioException err, ErrorInterceptorHandler handler) {
-    print(
-      'ERROR[${err.response?.statusCode}] => PATH: ${err.requestOptions.path}',
-    );
-    print('Message: ${err.message}');
-    return super.onError(err, handler);
   }
 }
 
 class RetryInterceptor extends Interceptor {
-  final int maxRetries;
-  final Duration retryDelay;
-
-  RetryInterceptor({
+  RetryInterceptor(
+    this._dio, {
     this.maxRetries = 3,
     this.retryDelay = const Duration(seconds: 1),
   });
 
+  final Dio _dio;
+  final int maxRetries;
+  final Duration retryDelay;
+
   @override
-  void onError(DioException err, ErrorInterceptorHandler handler) async {
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
     final extra = err.requestOptions.extra;
-    final retries = extra['retries'] ?? 0;
+    final retries = extra['retries'] as int? ?? 0;
+    if (retries >= maxRetries || !_shouldRetry(err)) return handler.next(err);
 
-    if (retries < maxRetries && _shouldRetry(err)) {
-      extra['retries'] = retries + 1;
-      await Future.delayed(retryDelay * (retries + 1));
-
-      try {
-        final response = await Dio().fetch(err.requestOptions);
-        return handler.resolve(response);
-      } catch (e) {
-        return super.onError(err, handler);
-      }
+    extra['retries'] = retries + 1;
+    await Future<void>.delayed(retryDelay * (retries + 1));
+    try {
+      handler.resolve(await _dio.fetch(err.requestOptions));
+    } on DioException catch (e) {
+      handler.next(e);
     }
-
-    return super.onError(err, handler);
   }
 
-  bool _shouldRetry(DioException err) {
-    return err.type == DioExceptionType.connectionTimeout ||
-        err.type == DioExceptionType.receiveTimeout ||
-        err.type == DioExceptionType.sendTimeout ||
-        (err.response?.statusCode ?? 0) >= 500;
+  // Only retry GET: repeating a POST could create the same thing twice.
+  bool _shouldRetry(DioException err) =>
+      err.requestOptions.method == 'GET' &&
+      (err.type == DioExceptionType.connectionTimeout ||
+          err.type == DioExceptionType.receiveTimeout ||
+          (err.response?.statusCode ?? 0) >= 500);
+}
+
+/// Dio ships a logger. Add it last, and only in debug builds.
+void addLogging(Dio dio) {
+  if (kDebugMode) {
+    dio.interceptors.add(LogInterceptor(requestBody: true, responseBody: true));
   }
 }
 ```
@@ -319,205 +277,96 @@ class RetryInterceptor extends Interceptor {
 // data/api/api_client.dart
 import 'package:dio/dio.dart';
 
+import 'api_error.dart';
+import 'api_interceptors.dart';
+
 class ApiClient {
-  late final Dio _dio;
-
-  ApiClient({
-    required String baseUrl,
-    required TokenManager tokenManager,
-  }) {
-    _dio = Dio(
-      BaseOptions(
-        baseUrl: baseUrl,
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 30),
-        sendTimeout: const Duration(seconds: 30),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-      ),
+  ApiClient({required String baseUrl, required TokenManager tokenManager}) {
+    final options = BaseOptions(
+      baseUrl: baseUrl,
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
+      headers: {'Accept': 'application/json'},
     );
-
-    // Add interceptors
+    _dio = Dio(options);
     _dio.interceptors.addAll([
-      AuthInterceptor(tokenManager),
-      RetryInterceptor(),
-      LoggingInterceptor(),  // Only in debug mode
+      AuthInterceptor(tokenManager, Dio(options)),
+      RetryInterceptor(_dio),
     ]);
+    addLogging(_dio);
   }
 
-  // GET request
+  late final Dio _dio;
+
   Future<T> get<T>(
     String path, {
     Map<String, dynamic>? queryParameters,
-    Options? options,
-    T Function(dynamic)? fromJson,
-  }) async {
-    try {
-      final response = await _dio.get(
-        path,
-        queryParameters: queryParameters,
-        options: options,
-      );
-      return _handleResponse<T>(response, fromJson);
-    } on DioException catch (e) {
-      throw _handleError(e);
-    }
-  }
+    required T Function(dynamic json) fromJson,
+  }) => _send(
+    () => _dio.get<dynamic>(path, queryParameters: queryParameters),
+    fromJson,
+  );
 
-  // POST request
   Future<T> post<T>(
     String path, {
-    dynamic data,
-    Map<String, dynamic>? queryParameters,
-    Options? options,
-    T Function(dynamic)? fromJson,
-  }) async {
-    try {
-      final response = await _dio.post(
-        path,
-        data: data,
-        queryParameters: queryParameters,
-        options: options,
-      );
-      return _handleResponse<T>(response, fromJson);
-    } on DioException catch (e) {
-      throw _handleError(e);
-    }
-  }
+    Object? data,
+    required T Function(dynamic json) fromJson,
+  }) => _send(() => _dio.post<dynamic>(path, data: data), fromJson);
 
-  // PUT request
   Future<T> put<T>(
     String path, {
-    dynamic data,
-    Map<String, dynamic>? queryParameters,
-    Options? options,
-    T Function(dynamic)? fromJson,
-  }) async {
-    try {
-      final response = await _dio.put(
-        path,
-        data: data,
-        queryParameters: queryParameters,
-        options: options,
-      );
-      return _handleResponse<T>(response, fromJson);
-    } on DioException catch (e) {
-      throw _handleError(e);
-    }
-  }
+    Object? data,
+    required T Function(dynamic json) fromJson,
+  }) => _send(() => _dio.put<dynamic>(path, data: data), fromJson);
 
-  // DELETE request
-  Future<T> delete<T>(
-    String path, {
-    dynamic data,
-    Map<String, dynamic>? queryParameters,
-    Options? options,
-    T Function(dynamic)? fromJson,
-  }) async {
-    try {
-      final response = await _dio.delete(
-        path,
-        data: data,
-        queryParameters: queryParameters,
-        options: options,
-      );
-      return _handleResponse<T>(response, fromJson);
-    } on DioException catch (e) {
-      throw _handleError(e);
-    }
-  }
+  Future<void> delete(String path) =>
+      _send(() => _dio.delete<dynamic>(path), (_) {});
 
-  // Upload file
   Future<T> uploadFile<T>(
     String path, {
     required String filePath,
     required String fileKey,
-    Map<String, dynamic>? data,
     ProgressCallback? onSendProgress,
-    T Function(dynamic)? fromJson,
+    required T Function(dynamic json) fromJson,
   }) async {
-    try {
-      final formData = FormData.fromMap({
-        ...?data,
-        fileKey: await MultipartFile.fromFile(filePath),
-      });
-
-      final response = await _dio.post(
+    final formData = FormData.fromMap({
+      fileKey: await MultipartFile.fromFile(filePath),
+    });
+    return _send(
+      () => _dio.post<dynamic>(
         path,
         data: formData,
         onSendProgress: onSendProgress,
-      );
-
-      return _handleResponse<T>(response, fromJson);
-    } on DioException catch (e) {
-      throw _handleError(e);
-    }
-  }
-
-  // Download file
-  Future<void> downloadFile(
-    String url,
-    String savePath, {
-    ProgressCallback? onReceiveProgress,
-    CancelToken? cancelToken,
-  }) async {
-    try {
-      await _dio.download(
-        url,
-        savePath,
-        onReceiveProgress: onReceiveProgress,
-        cancelToken: cancelToken,
-      );
-    } on DioException catch (e) {
-      throw _handleError(e);
-    }
-  }
-
-  T _handleResponse<T>(Response response, T Function(dynamic)? fromJson) {
-    if (response.statusCode! >= 200 && response.statusCode! < 300) {
-      if (fromJson != null) {
-        return fromJson(response.data);
-      }
-      return response.data as T;
-    }
-    throw ApiError(
-      message: 'Request failed',
-      statusCode: response.statusCode,
+      ),
+      fromJson,
     );
   }
 
-  ApiError _handleError(DioException error) {
-    switch (error.type) {
-      case DioExceptionType.connectionTimeout:
-      case DioExceptionType.sendTimeout:
-      case DioExceptionType.receiveTimeout:
-        return TimeoutError();
-
-      case DioExceptionType.connectionError:
-        return NetworkError();
-
-      case DioExceptionType.badResponse:
-        final statusCode = error.response?.statusCode;
-        final message = error.response?.data['message'] ?? 'Unknown error';
-
-        if (statusCode == 401) {
-          return UnauthorizedError(message: message);
-        } else if (statusCode != null && statusCode >= 500) {
-          return ServerError(message: message);
-        }
-
-        return ApiError(
-          message: message,
-          statusCode: statusCode,
-          data: error.response?.data,
-        );
-
-      default:
-        return ApiError(message: error.message ?? 'Unknown error');
+  Future<T> _send<T>(
+    Future<Response<dynamic>> Function() request,
+    T Function(dynamic json) fromJson,
+  ) async {
+    try {
+      return fromJson((await request()).data);
+    } on DioException catch (e) {
+      throw _toApiError(e);
     }
   }
+
+  ApiError _toApiError(DioException e) => switch (e.type) {
+    DioExceptionType.connectionTimeout ||
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout => const TimeoutError(),
+    DioExceptionType.connectionError => const NetworkError(),
+    _ when e.response?.statusCode == 401 => const UnauthorizedError(),
+    _ => ServerError(
+      switch (e.response?.data) {
+        {'message': final String message} => message,
+        _ => e.message ?? 'Unknown error',
+      },
+      statusCode: e.response?.statusCode,
+    ),
+  };
 }
 ```
 
@@ -525,47 +374,33 @@ class ApiClient {
 
 ```dart
 // data/repositories/user_repository.dart
+import '../models/models.dart';
+import '../api/api_client.dart';
+import '../api/api_endpoints.dart';
+
 class UserRepository {
-  final ApiClient _apiClient;
+  UserRepository(this._api);
 
-  UserRepository(this._apiClient);
+  final ApiClient _api;
 
-  Future<List<User>> getUsers({int page = 1, int limit = 20}) async {
-    return await _apiClient.get<List<User>>(
-      ApiEndpoints.users,
-      queryParameters: {'page': page, 'limit': limit},
-      fromJson: (data) {
-        return (data as List).map((json) => User.fromJson(json)).toList();
-      },
-    );
-  }
+  Profile _user(dynamic json) => Profile.fromJson(json as Map<String, dynamic>);
 
-  Future<User> getUserById(int id) async {
-    return await _apiClient.get<User>(
-      ApiEndpoints.userById(id),
-      fromJson: (data) => User.fromJson(data),
-    );
-  }
+  Future<List<Profile>> getUsers({int page = 1, int limit = 20}) => _api.get(
+    ApiEndpoints.users,
+    queryParameters: {'page': page, 'limit': limit},
+    fromJson: (json) => (json as List).map(_user).toList(),
+  );
 
-  Future<User> createUser(User user) async {
-    return await _apiClient.post<User>(
-      ApiEndpoints.users,
-      data: user.toJson(),
-      fromJson: (data) => User.fromJson(data),
-    );
-  }
+  Future<Profile> getUserById(int id) =>
+      _api.get(ApiEndpoints.userById(id), fromJson: _user);
 
-  Future<User> updateUser(int id, User user) async {
-    return await _apiClient.put<User>(
-      ApiEndpoints.userById(id),
-      data: user.toJson(),
-      fromJson: (data) => User.fromJson(data),
-    );
-  }
+  Future<Profile> createUser(Profile user) =>
+      _api.post(ApiEndpoints.users, data: user.toJson(), fromJson: _user);
 
-  Future<void> deleteUser(int id) async {
-    await _apiClient.delete(ApiEndpoints.userById(id));
-  }
+  Future<Profile> updateUser(Profile user) =>
+      _api.put(ApiEndpoints.userById(user.id), data: user.toJson(), fromJson: _user);
+
+  Future<void> deleteUser(int id) => _api.delete(ApiEndpoints.userById(id));
 }
 ```
 
@@ -575,64 +410,65 @@ class UserRepository {
 
 ```yaml
 dependencies:
-  dio: ^5.4.0
-  retrofit: ^4.0.3
-  json_annotation: ^4.8.1
+  dio: ^5.11.1
+  retrofit: ^4.10.0
+  json_annotation: ^4.12.0
 
 dev_dependencies:
-  retrofit_generator: ^8.0.6
-  build_runner: ^2.4.7
-  json_serializable: ^6.7.1
+  retrofit_generator: ^10.3.0
+  build_runner: ^2.16.0
+  json_serializable: ^6.15.0
 ```
 
 ```dart
 // data/api/api_service.dart
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:retrofit/retrofit.dart';
+
+import '../models/models.dart';
 
 part 'api_service.g.dart';
 
 @RestApi(baseUrl: 'https://api.example.com/v1')
 abstract class ApiService {
-  factory ApiService(Dio dio, {String baseUrl}) = _ApiService;
+  factory ApiService(Dio dio, {String? baseUrl}) = _ApiService;
 
   @GET('/users')
-  Future<List<User>> getUsers(
+  Future<List<Profile>> getUsers(
     @Query('page') int page,
     @Query('limit') int limit,
   );
 
   @GET('/users/{id}')
-  Future<User> getUserById(@Path('id') int id);
+  Future<Profile> getUserById(@Path('id') int id);
 
   @POST('/users')
-  Future<User> createUser(@Body() User user);
+  Future<Profile> createUser(@Body() Profile user);
 
   @PUT('/users/{id}')
-  Future<User> updateUser(
-    @Path('id') int id,
-    @Body() User user,
-  );
+  Future<Profile> updateUser(@Path('id') int id, @Body() Profile user);
 
   @DELETE('/users/{id}')
   Future<void> deleteUser(@Path('id') int id);
 
   @POST('/users/{id}/avatar')
   @MultiPart()
-  Future<User> uploadAvatar(
+  Future<Profile> uploadAvatar(
     @Path('id') int id,
     @Part(name: 'avatar') File file,
   );
 
   @GET('/users/search')
-  Future<List<User>> searchUsers(
+  Future<List<Profile>> searchUsers(
     @Query('q') String query,
     @Queries() Map<String, dynamic> filters,
   );
 }
 
 // Generate code
-// flutter pub run build_runner build
+// dart run build_runner build
 ```
 
 ## Comparison with Android
@@ -703,51 +539,42 @@ class UserRepository {
 ### Pattern 1: Result/Either Pattern
 
 ```dart
-// Define Result type
+// Define the Result type and use it
+import '../models/models.dart';
+import 'api_error.dart';
+import '../repositories/user_repository.dart';
+
 sealed class Result<T> {
   const Result();
 }
 
-class Success<T> extends Result<T> {
-  final T data;
+final class Success<T> extends Result<T> {
   const Success(this.data);
+  final T data;
 }
 
-class Failure<T> extends Result<T> {
-  final String message;
-  final Exception? exception;
-  const Failure(this.message, {this.exception});
+final class Failure<T> extends Result<T> {
+  const Failure(this.error);
+  final ApiError error;
 }
 
-// Repository
-class UserRepository {
-  Future<Result<User>> getUser(int id) async {
+extension SafeUserCalls on UserRepository {
+  Future<Result<Profile>> findUser(int id) async {
     try {
-      final user = await _apiClient.get<User>(
-        '/users/$id',
-        fromJson: (data) => User.fromJson(data),
-      );
-      return Success(user);
+      return Success(await getUserById(id));
     } on ApiError catch (e) {
-      return Failure(e.message, exception: e);
-    } catch (e) {
-      return Failure('Unknown error', exception: e as Exception);
+      return Failure(e);
     }
   }
 }
 
-// Usage in ViewModel
-Future<void> loadUser(int id) async {
-  state = state.copyWith(isLoading: true);
-
-  final result = await _repository.getUser(id);
-
-  switch (result) {
-    case Success(:final data):
-      state = state.copyWith(user: data, isLoading: false);
-    case Failure(:final message):
-      state = state.copyWith(error: message, isLoading: false);
-  }
+// In a ViewModel
+Future<String> describe(UserRepository repository) async {
+  return switch (await repository.findUser(1)) {
+    Success(:final data) => data.name,
+    Failure(error: NetworkError()) => 'You are offline',
+    Failure(:final error) => error.message,
+  };
 }
 ```
 
@@ -779,48 +606,46 @@ Future<void> loadUser(int id) async {
 
 ## Testing the Network Layer
 
+```yaml
+dev_dependencies:
+  mocktail: ^1.0.5
+```
+
 ```dart
-// Mock API client for testing
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:my_app/data/models/models.dart';
+import 'package:my_app/data/api/api_client.dart';
+import 'package:my_app/data/api/api_error.dart';
+import 'package:my_app/data/repositories/user_repository.dart';
+
+// mocktail works like MockK and needs no code generation.
 class MockApiClient extends Mock implements ApiClient {}
 
 void main() {
-  group('UserRepository', () {
-    late MockApiClient mockApiClient;
-    late UserRepository repository;
+  late MockApiClient api;
+  late UserRepository repository;
 
-    setUp(() {
-      mockApiClient = MockApiClient();
-      repository = UserRepository(mockApiClient);
-    });
+  setUp(() {
+    api = MockApiClient();
+    repository = UserRepository(api);
+  });
 
-    test('getUser returns user on success', () async {
-      // Arrange
-      final user = User(id: 1, name: 'John', email: 'john@example.com');
-      when(mockApiClient.get<User>(any, fromJson: anyNamed('fromJson')))
-          .thenAnswer((_) async => user);
+  test('getUserById returns the user', () async {
+    const user = Profile(id: 1, name: 'John', email: 'john@example.com');
+    when(
+      () => api.get<Profile>('/users/1', fromJson: any(named: 'fromJson')),
+    ).thenAnswer((_) async => user);
 
-      // Act
-      final result = await repository.getUserById(1);
+    expect(await repository.getUserById(1), user);
+  });
 
-      // Assert
-      expect(result, user);
-      verify(mockApiClient.get<User>(
-        ApiEndpoints.userById(1),
-        fromJson: anyNamed('fromJson'),
-      )).called(1);
-    });
+  test('getUserById passes errors on', () {
+    when(
+      () => api.get<Profile>('/users/1', fromJson: any(named: 'fromJson')),
+    ).thenAnswer((_) async => throw const NetworkError());
 
-    test('getUser throws ApiError on failure', () async {
-      // Arrange
-      when(mockApiClient.get<User>(any, fromJson: anyNamed('fromJson')))
-          .thenThrow(ApiError(message: 'User not found', statusCode: 404));
-
-      // Act & Assert
-      expect(
-        () => repository.getUserById(1),
-        throwsA(isA<ApiError>()),
-      );
-    });
+    expect(repository.getUserById(1), throwsA(isA<NetworkError>()));
   });
 }
 ```

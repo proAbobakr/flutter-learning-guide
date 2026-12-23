@@ -33,6 +33,10 @@ Column(
 )
 ```
 
+> **Imports:** Material widgets come from `package:material_ui/material_ui.dart` and iOS-style
+> widgets from `package:cupertino_ui/cupertino_ui.dart`. Run `flutter pub add material_ui cupertino_ui`.
+> The older `package:material_ui/material_ui.dart` import is deprecated.
+
 ## Widget Types
 
 ### 1. StatelessWidget vs StatefulWidget
@@ -42,7 +46,7 @@ Column(
 class WelcomeScreen extends StatelessWidget {
   final String userName;
 
-  const WelcomeScreen({Key? key, required this.userName}) : super(key: key);
+  const WelcomeScreen({super.key, required this.userName});
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +61,7 @@ class WelcomeScreen extends StatelessWidget {
 **StatefulWidget** - Mutable state that can change
 ```dart
 class Counter extends StatefulWidget {
-  const Counter({Key? key}) : super(key: key);
+  const Counter({super.key});
 
   @override
   State<Counter> createState() => _CounterState();
@@ -124,7 +128,7 @@ Container(
     borderRadius: BorderRadius.circular(12),
     boxShadow: [
       BoxShadow(
-        color: Colors.grey.withOpacity(0.5),
+        color: Colors.grey.withValues(alpha: 0.5),
         spreadRadius: 2,
         blurRadius: 5,
         offset: Offset(0, 3),
@@ -255,10 +259,10 @@ Scaffold(
       ],
     ),
   ),
-  bottomNavigationBar: BottomNavigationBar(
-    items: [
-      BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-      BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
+  bottomNavigationBar: NavigationBar(  // Material 3
+    destinations: [
+      NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
+      NavigationDestination(icon: Icon(Icons.person), label: 'Profile'),
     ],
   ),
 )
@@ -843,7 +847,7 @@ Flutter provides two design systems:
 ### Material Design (Android-style)
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 MaterialApp(
   home: Scaffold(
@@ -863,7 +867,7 @@ MaterialApp(
 ### Cupertino (iOS-style)
 
 ```dart
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 CupertinoApp(
   home: CupertinoPageScaffold(
@@ -884,10 +888,10 @@ CupertinoApp(
 ### Platform-Adaptive Widgets
 
 ```dart
-import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart';
 
 Widget buildButton() {
-  if (Platform.isIOS) {
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
     return CupertinoButton(
       onPressed: () {},
       child: Text('Button'),
@@ -899,9 +903,8 @@ Widget buildButton() {
   );
 }
 
-// Or use platform-aware widgets
-import 'package:flutter/foundation.dart';
-
+// Platform.isIOS comes from dart:io and crashes on the web.
+// defaultTargetPlatform works everywhere:
 final button = defaultTargetPlatform == TargetPlatform.iOS
     ? CupertinoButton(onPressed: () {}, child: Text('Button'))
     : ElevatedButton(onPressed: () {}, child: Text('Button'));
@@ -914,7 +917,7 @@ final button = defaultTargetPlatform == TargetPlatform.iOS
 | TextView | Text | Text |
 | Button | ElevatedButton | CupertinoButton |
 | EditText | TextField | CupertinoTextField |
-| CheckBox | Checkbox | CupertinoSwitch |
+| CheckBox | Checkbox | CupertinoCheckbox |
 | Switch | Switch | CupertinoSwitch |
 | ProgressBar | CircularProgressIndicator | CupertinoActivityIndicator |
 | AlertDialog | AlertDialog | CupertinoAlertDialog |
@@ -980,7 +983,7 @@ Widget _buildUserHeader() {
 class UserHeader extends StatelessWidget {
   final String userName;
 
-  const UserHeader({Key? key, required this.userName}) : super(key: key);
+  const UserHeader({super.key, required this.userName});
 
   @override
   Widget build(BuildContext context) {
@@ -1006,7 +1009,7 @@ const Text('Hello')
 const SizedBox(height: 16)
 const Icon(Icons.home)
 
-// Entire widget trees can be const
+// Entire widget trees can be const (Container has no const constructor)
 const Column(
   children: [
     Text('Title'),
