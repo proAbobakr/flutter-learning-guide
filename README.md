@@ -6,6 +6,10 @@ A comprehensive guide to help Kotlin Android developers transition to Flutter an
 
 This guide is specifically designed for Android developers with Kotlin experience who want to learn Flutter and Dart. We'll draw parallels between Android/Kotlin concepts and their Flutter/Dart equivalents to accelerate your learning.
 
+## 📱 Example App
+
+[`example_app/`](./example_app/) is a runnable Flutter project (Riverpod, go_router, Dio) that shows these ideas working together.
+
 ## 📚 Table of Contents
 
 1. [Dart for Kotlin Developers](./01-dart-for-kotlin-developers.md)
