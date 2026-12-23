@@ -6,6 +6,10 @@ A comprehensive guide to help Kotlin Android developers transition to React Nati
 
 This guide is specifically designed for Android developers with Kotlin experience who want to learn React Native and TypeScript. We'll draw parallels between Android/Kotlin concepts and their React Native/TypeScript equivalents to accelerate your learning.
 
+## 🧪 Example Project
+
+[`example-app/`](./example-app/) is a runnable Expo + TypeScript app showing the network layer, repository, dependency injection, state management and lifecycle topics below.
+
 ## 📚 Table of Contents
 
 1. [TypeScript for Kotlin Developers](./RN-01-typescript-for-kotlin-developers.md)
