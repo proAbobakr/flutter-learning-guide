@@ -1,5 +1,7 @@
 # Apache Kafka: A Complete Guide from Scratch
 
+> **Want code that runs?** See [`kafka-demo/`](./kafka-demo/). The snippets in this guide are illustrations and do not all compile as written.
+
 ## 🎯 What is Apache Kafka?
 
 Apache Kafka is a **distributed event streaming platform** designed for high-throughput, fault-tolerant, real-time data streaming. Think of it as a super-powered message queue that can handle millions of messages per second.
@@ -25,7 +27,7 @@ Imagine Kafka as a **sophisticated postal service**:
 ### 1. **Producer**
 A producer is an application that **publishes messages** to Kafka topics.
 
-```java
+```kotlin
 // Kotlin Producer Example
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
@@ -615,42 +617,20 @@ class RecommendationService {
 
 ### Docker Compose Setup (Easiest)
 
+Kafka 4 runs without ZooKeeper, so one container is enough:
+
 ```yaml
 # docker-compose.yml
-version: '3'
 services:
-  zookeeper:
-    image: confluentinc/cp-zookeeper:latest
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-    ports:
-      - "2181:2181"
-
   kafka:
-    image: confluentinc/cp-kafka:latest
-    depends_on:
-      - zookeeper
+    image: apache/kafka:4.1.0
     ports:
-      - "9092:9092"
-    environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      - "127.0.0.1:9092:9092"
 ```
 
 ```bash
-# Start Kafka
-docker-compose up -d
-
-# Check if running
-docker-compose ps
-
-# View logs
-docker-compose logs -f kafka
+docker compose up -d
+docker compose logs -f kafka
 ```
 
 ### Gradle Dependencies (Kotlin/Android)
@@ -658,7 +638,7 @@ docker-compose logs -f kafka
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("org.apache.kafka:kafka-clients:3.6.0")
+    implementation("org.apache.kafka:kafka-clients:4.1.0")
 
     // For JSON serialization
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0")

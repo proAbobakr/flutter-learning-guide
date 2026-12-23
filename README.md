@@ -72,6 +72,7 @@ This guide is specifically designed for Android developers with Kotlin experienc
    - Practical examples with Kotlin
    - Use cases and best practices
    - Kafka vs other messaging systems
+   - [Runnable Kotlin project](./kafka-demo/)
 
 ## 🚀 Getting Started
 
