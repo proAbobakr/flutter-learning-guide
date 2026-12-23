@@ -4,6 +4,8 @@
 
 ### Standard Project Anatomy
 
+This is a Community CLI project. An Expo project has no `android/` or `ios/` folders until you run `npx expo prebuild`, and the default Expo template routes by files in `app/` (Expo Router).
+
 ```
 MyApp/
 ├── android/                    # Android native code
@@ -54,98 +56,77 @@ MyApp/
 ## Configuration Files
 
 ### package.json
-Equivalent to `build.gradle` - manages dependencies and scripts.
+Equivalent to `build.gradle` - manages dependencies and scripts. This is an Expo example:
 
 ```json
 {
-  "name": "MyApp",
+  "name": "my-app",
   "version": "1.0.0",
+  "main": "index.ts",
   "scripts": {
-    "android": "react-native run-android",
-    "ios": "react-native run-ios",
-    "start": "react-native start",
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "test": "jest",
-    "lint": "eslint ."
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "react": "18.2.0",
-    "react-native": "0.72.0",
-    "@react-navigation/native": "^6.1.0"
+    "expo": "~58.1.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
   },
   "devDependencies": {
-    "@types/react": "^18.2.0",
-    "typescript": "^5.0.0",
-    "jest": "^29.5.0"
+    "typescript": "~6.0.3"
   }
 }
 ```
 
+In Expo projects, add libraries with `npx expo install <name>` so you get versions that match your SDK.
+
 ### tsconfig.json
-TypeScript configuration.
+Extend the base config instead of writing every option yourself. Use `expo/tsconfig.base` for Expo, or `@react-native/typescript-config` with the Community CLI.
 
 ```json
 {
+  "extends": "expo/tsconfig.base",
   "compilerOptions": {
-    "target": "esnext",
-    "module": "commonjs",
-    "lib": ["es2017"],
-    "jsx": "react-native",
     "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "resolveJsonModule": true,
-    "moduleResolution": "node",
-    "allowSyntheticDefaultImports": true,
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@components/*": ["src/components/*"],
-      "@screens/*": ["src/screens/*"],
-      "@services/*": ["src/services/*"]
+      "@/*": ["./src/*"]
     }
-  },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules"]
+  }
 }
 ```
 
 ### metro.config.js
-Metro bundler configuration (like Gradle configuration).
+Metro is the JavaScript bundler. You only need this file to change its defaults, for example to import SVG files (`react-native-svg-transformer`):
 
 ```javascript
-const {getDefaultConfig} = require('metro-config');
+// Expo. Community CLI projects use getDefaultConfig from '@react-native/metro-config'.
+const { getDefaultConfig } = require('expo/metro-config');
 
-module.exports = (async () => {
-  const defaultConfig = await getDefaultConfig();
-  return {
-    transformer: {
-      babelTransformerPath: require.resolve('react-native-svg-transformer'),
-    },
-    resolver: {
-      assetExts: defaultConfig.resolver.assetExts.filter(ext => ext !== 'svg'),
-      sourceExts: [...defaultConfig.resolver.sourceExts, 'svg'],
-    },
-  };
-})();
+const config = getDefaultConfig(__dirname);
+config.transformer.babelTransformerPath = require.resolve('react-native-svg-transformer/expo');
+config.resolver.assetExts = config.resolver.assetExts.filter((ext) => ext !== 'svg');
+config.resolver.sourceExts.push('svg');
+
+module.exports = config;
 ```
 
 ### app.json
-Basic app configuration.
+Basic app configuration (Expo).
 
 ```json
 {
-  "name": "MyApp",
-  "displayName": "My App",
   "expo": {
     "name": "MyApp",
     "slug": "my-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.example.myapp"
     }
   }
 }
@@ -275,12 +256,14 @@ const MyScreen: React.FC = () => {
 | Android Lifecycle | React Native Hook | When It Runs |
 |-------------------|-------------------|--------------|
 | `onCreate()` | `useEffect(() => {}, [])` | Component first renders |
-| `onStart()` | `useEffect(() => {}, [])` | Component first renders |
-| `onResume()` | `AppState` listener + `useEffect` | App comes to foreground |
+| `onStart()` | Screen focus (`useFocusEffect`) | Screen becomes visible |
+| `onResume()` | `AppState` listener, `useFocusEffect` | App comes to foreground |
 | `onPause()` | `AppState` listener | App goes to background |
 | `onStop()` | `AppState` listener | App goes to background |
 | `onDestroy()` | `useEffect` cleanup function | Component unmounts |
 | LiveData `observe()` | `useEffect(() => {}, [dependency])` | Dependency changes |
+
+These are approximations. A React effect describes something to keep in sync and its cleanup, not a point in an Activity lifecycle. In development, Strict Mode runs effects twice to expose missing cleanup.
 
 ### Class Components (Legacy, but still in use)
 
@@ -488,19 +471,17 @@ class MainActivity : AppCompatActivity() {
 
 **TypeScript (App.tsx):**
 ```typescript
-import React from 'react';
-import { SafeAreaView, StatusBar } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 
 const App = () => {
     return (
-        <SafeAreaView style={{ flex: 1 }}>
-            <StatusBar barStyle="dark-content" />
+        <SafeAreaProvider>
             <NavigationContainer>
                 <AppNavigator />
             </NavigationContainer>
-        </SafeAreaView>
+        </SafeAreaProvider>
     );
 };
 
@@ -545,11 +526,15 @@ const MyComponent = () => {
 ### React Native Rendering Cycle
 
 1. **State/Props Change** → Component re-renders
-2. **Virtual DOM Diff** → Calculate changes
-3. **Bridge Communication** → Send to native
-4. **Native UI Update** → Render on screen
+2. **Reconciliation** → React compares the new element tree with the old one
+3. **Commit (Fabric)** → Changes are applied to the native view tree through JSI
+4. **Mount** → Native views update on screen
+
+Older articles describe a JSON "bridge" between JavaScript and native code. React Native 0.82 and later run only the New Architecture (JSI, Fabric, TurboModules), which replaces it.
 
 ### Optimization with useMemo and useCallback
+
+If your project enables the React Compiler, it adds most of this memoization for you. Learn it anyway, since you will read plenty of code that does it by hand.
 
 ```typescript
 import React, { useMemo, useCallback, useState } from 'react';

@@ -9,7 +9,7 @@ This section covers common design patterns and architectural approaches in React
 Also known as **Smart/Dumb Components** or **Stateful/Stateless Components**.
 
 ### Android Equivalent
-Similar to separating ViewModels (business logic) from Views (UI).
+Similar to separating ViewModels (business logic) from Views (UI). In current React code, a custom hook usually plays the container's role.
 
 ### Implementation
 
@@ -73,6 +73,8 @@ const UserCardContainer: React.FC<{ userId: string }> = ({ userId }) => {
     );
 };
 ```
+
+If `userId` can change while a request is running, ignore the stale response, or use TanStack Query, which handles this.
 
 **When to use:**
 - Separate business logic from UI
@@ -304,6 +306,9 @@ const ProfileWithLoading = withLoading(ProfileScreen);
 
 ## 4. Render Props Pattern
 
+Hooks have replaced most uses of this pattern and of HOCs. Know them to read existing code.
+
+
 Pass a function as a prop to share code between components.
 
 ### Implementation
@@ -330,6 +335,7 @@ function DataFetcher<T>({ url, children }: DataFetcherProps<T>) {
             setLoading(true);
             setError(null);
             const response = await fetch(url);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const result = await response.json();
             setData(result);
         } catch (err) {
@@ -349,7 +355,7 @@ function DataFetcher<T>({ url, children }: DataFetcherProps<T>) {
 // Usage
 const UserProfile = ({ userId }: { userId: string }) => {
     return (
-        <DataFetcher<User> url={`/api/users/${userId}`}>
+        <DataFetcher<User> url={`https://api.example.com/users/${userId}`}>
             {({ data: user, loading, error, refetch }) => {
                 if (loading) return <ActivityIndicator />;
                 if (error) return <Text>Error: {error.message}</Text>;
@@ -374,113 +380,58 @@ Components that work together to form a complete UI.
 ### Implementation
 
 ```typescript
-// components/Accordion.tsx
-interface AccordionContextType {
-    openItems: Set<string>;
-    toggleItem: (id: string) => void;
+import { createContext, ReactNode, useContext, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+
+const AccordionContext = createContext<{ openId: string | null; toggle: (id: string) => void } | null>(null);
+const ItemContext = createContext<string | null>(null);
+
+function useAccordionItem() {
+    const accordion = useContext(AccordionContext);
+    const id = useContext(ItemContext);
+    if (!accordion || id === null) throw new Error('Use inside <Accordion.Item>');
+    return { isOpen: accordion.openId === id, toggle: () => accordion.toggle(id) };
 }
 
-const AccordionContext = createContext<AccordionContextType | undefined>(undefined);
-
-interface AccordionProps {
-    children: React.ReactNode;
-    allowMultiple?: boolean;
+function Root({ children }: { children: ReactNode }) {
+    const [openId, setOpenId] = useState<string | null>(null);
+    const toggle = (id: string) => setOpenId((current) => (current === id ? null : id));
+    return <AccordionContext.Provider value={{ openId, toggle }}>{children}</AccordionContext.Provider>;
 }
 
-export const Accordion: React.FC<AccordionProps> & {
-    Item: typeof AccordionItem;
-    Header: typeof AccordionHeader;
-    Content: typeof AccordionContent;
-} = ({ children, allowMultiple = false }) => {
-    const [openItems, setOpenItems] = useState<Set<string>>(new Set());
+// The item owns the id, so Header and Content do not repeat it.
+function Item({ id, children }: { id: string; children: ReactNode }) {
+    return <ItemContext.Provider value={id}>{children}</ItemContext.Provider>;
+}
 
-    const toggleItem = (id: string) => {
-        setOpenItems((prev) => {
-            const next = new Set(allowMultiple ? prev : []);
-            if (prev.has(id)) {
-                next.delete(id);
-            } else {
-                next.add(id);
-            }
-            return next;
-        });
-    };
-
+function Header({ children }: { children: ReactNode }) {
+    const { isOpen, toggle } = useAccordionItem();
     return (
-        <AccordionContext.Provider value={{ openItems, toggleItem }}>
-            <View>{children}</View>
-        </AccordionContext.Provider>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }} onPress={toggle}>
+            {children}
+            <Text>{isOpen ? '▲' : '▼'}</Text>
+        </Pressable>
     );
-};
+}
 
-const AccordionItem: React.FC<{ id: string; children: React.ReactNode }> = ({
-    id,
-    children,
-}) => {
-    return <View style={styles.item}>{children}</View>;
-};
+function Content({ children }: { children: ReactNode }) {
+    return useAccordionItem().isOpen ? <View>{children}</View> : null;
+}
 
-const AccordionHeader: React.FC<{ id: string; children: React.ReactNode }> = ({
-    id,
-    children,
-}) => {
-    const context = useContext(AccordionContext);
-    if (!context) throw new Error('AccordionHeader must be used within Accordion');
+export const Accordion = Object.assign(Root, { Item, Header, Content });
 
-    const isOpen = context.openItems.has(id);
-
-    return (
-        <TouchableOpacity onPress={() => context.toggleItem(id)}>
-            <View style={styles.header}>
-                {children}
-                <Text>{isOpen ? '▲' : '▼'}</Text>
-            </View>
-        </TouchableOpacity>
-    );
-};
-
-const AccordionContent: React.FC<{ id: string; children: React.ReactNode }> = ({
-    id,
-    children,
-}) => {
-    const context = useContext(AccordionContext);
-    if (!context) throw new Error('AccordionContent must be used within Accordion');
-
-    const isOpen = context.openItems.has(id);
-
-    if (!isOpen) return null;
-
-    return <View style={styles.content}>{children}</View>;
-};
-
-Accordion.Item = AccordionItem;
-Accordion.Header = AccordionHeader;
-Accordion.Content = AccordionContent;
-
-// Usage
-const FAQ = () => {
-    return (
-        <Accordion allowMultiple>
-            <Accordion.Item id="1">
-                <Accordion.Header id="1">
-                    <Text>What is React Native?</Text>
-                </Accordion.Header>
-                <Accordion.Content id="1">
-                    <Text>React Native is a framework...</Text>
-                </Accordion.Content>
-            </Accordion.Item>
-
-            <Accordion.Item id="2">
-                <Accordion.Header id="2">
-                    <Text>How does it work?</Text>
-                </Accordion.Header>
-                <Accordion.Content id="2">
-                    <Text>It uses JavaScript...</Text>
-                </Accordion.Content>
-            </Accordion.Item>
-        </Accordion>
-    );
-};
+export const FAQ = () => (
+    <Accordion>
+        <Accordion.Item id="1">
+            <Accordion.Header>
+                <Text>What is React Native?</Text>
+            </Accordion.Header>
+            <Accordion.Content>
+                <Text>A framework for building native apps with React.</Text>
+            </Accordion.Content>
+        </Accordion.Item>
+    </Accordion>
+);
 ```
 
 ## 6. MVVM Pattern (Model-View-ViewModel)
@@ -685,13 +636,7 @@ export class UserRepositoryImpl implements UserRepository {
 
     async getUser(id: string): Promise<User> {
         try {
-            // Try cache first
-            const cached = await this.localDataSource.getUser(id);
-            if (cached) {
-                return this.mapDtoToEntity(cached);
-            }
-
-            // Fetch from API
+            // Network first, so cached data cannot stay stale forever
             const dto = await this.remoteDataSource.fetchUser(id);
 
             // Cache it

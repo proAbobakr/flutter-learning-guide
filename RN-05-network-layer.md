@@ -85,14 +85,17 @@ const updateUser = async (id: number, user: Partial<User>): Promise<User> => {
         body: JSON.stringify(user),
     });
 
+    // fetch only rejects on network failure, so check the status yourself
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
     return await response.json();
 };
 
 // DELETE request
 const deleteUser = async (id: number): Promise<void> => {
-    await fetch(`https://api.example.com/users/${id}`, {
+    const response = await fetch(`https://api.example.com/users/${id}`, {
         method: 'DELETE',
     });
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 };
 ```
 
@@ -257,7 +260,7 @@ export const postService = new PostService();
 
 ## Interceptors (Like OkHttp Interceptors)
 
-### Request Interceptors
+### Auth and Token Refresh
 
 **Kotlin (OkHttp):**
 ```kotlin
@@ -272,69 +275,47 @@ class AuthInterceptor(private val tokenProvider: TokenProvider) : Interceptor {
 }
 ```
 
-**TypeScript (Axios):**
+**TypeScript (Axios):** tokens live in secure storage, the refresh call uses a second client, and parallel failures share one refresh.
+
 ```typescript
-import axios, { AxiosRequestConfig, AxiosError, AxiosResponse } from 'axios';
+import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import * as SecureStore from 'expo-secure-store';
 
-// Request interceptor (add auth token)
-apiClient.interceptors.request.use(
-    async (config: AxiosRequestConfig) => {
-        // Get token from storage
-        const token = await AsyncStorage.getItem('auth_token');
+const baseURL = 'https://api.example.com';
+export const apiClient = axios.create({ baseURL, timeout: 10000 });
+// No interceptors on this one, so a failing refresh cannot loop.
+const authClient = axios.create({ baseURL, timeout: 10000 });
 
-        if (token) {
-            config.headers = config.headers || {};
-            config.headers.Authorization = `Bearer ${token}`;
-        }
+apiClient.interceptors.request.use(async (config) => {
+    const token = await SecureStore.getItemAsync('auth_token');
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+    return config;
+});
 
-        // Log request
-        console.log('Request:', config.method?.toUpperCase(), config.url);
+let refreshing: Promise<void> | null = null;
 
-        return config;
-    },
-    (error: AxiosError) => {
-        console.error('Request error:', error);
-        return Promise.reject(error);
+async function refreshToken() {
+    const refresh = await SecureStore.getItemAsync('refresh_token');
+    const { data } = await authClient.post<{ token: string }>('/auth/refresh', { refreshToken: refresh });
+    await SecureStore.setItemAsync('auth_token', data.token);
+}
+
+type RetryableRequest = InternalAxiosRequestConfig & { retried?: boolean };
+
+apiClient.interceptors.response.use(undefined, async (error: AxiosError) => {
+    const request = error.config as RetryableRequest | undefined;
+    if (error.response?.status !== 401 || !request || request.retried) {
+        throw error;
     }
-);
+    request.retried = true;
 
-// Response interceptor (handle errors globally)
-apiClient.interceptors.response.use(
-    (response: AxiosResponse) => {
-        console.log('Response:', response.status, response.config.url);
-        return response;
-    },
-    async (error: AxiosError) => {
-        const originalRequest = error.config;
-
-        // Handle 401 (Unauthorized) - refresh token
-        if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
-            originalRequest._retry = true;
-
-            try {
-                const refreshToken = await AsyncStorage.getItem('refresh_token');
-                const response = await axios.post('/auth/refresh', {
-                    refreshToken,
-                });
-
-                const { token } = response.data;
-                await AsyncStorage.setItem('auth_token', token);
-
-                // Retry original request
-                originalRequest.headers = originalRequest.headers || {};
-                originalRequest.headers.Authorization = `Bearer ${token}`;
-                return apiClient(originalRequest);
-            } catch (refreshError) {
-                // Redirect to login
-                console.error('Token refresh failed:', refreshError);
-                // navigation.navigate('Login');
-                return Promise.reject(refreshError);
-            }
-        }
-
-        return Promise.reject(error);
-    }
-);
+    // Parallel 401s share one refresh call.
+    refreshing ??= refreshToken().finally(() => {
+        refreshing = null;
+    });
+    await refreshing; // if this rejects, send the user to the login screen
+    return apiClient(request);
+});
 ```
 
 ## Error Handling
@@ -342,77 +323,51 @@ apiClient.interceptors.response.use(
 ### Custom Error Types
 
 ```typescript
-// types/errors.ts
+import axios from 'axios';
+
 export class ApiError extends Error {
     constructor(
-        public statusCode: number,
-        public message: string,
-        public data?: any
+        readonly statusCode: number,
+        message: string,
+        readonly data?: unknown,
     ) {
         super(message);
         this.name = 'ApiError';
     }
 }
 
-export class NetworkError extends Error {
-    constructor(message: string = 'Network error occurred') {
-        super(message);
-        this.name = 'NetworkError';
-    }
-}
-
-export class TimeoutError extends Error {
-    constructor(message: string = 'Request timeout') {
-        super(message);
-        this.name = 'TimeoutError';
-    }
-}
-
-// utils/errorHandler.ts
-import { AxiosError } from 'axios';
-import { ApiError, NetworkError, TimeoutError } from '../types/errors';
+export class NetworkError extends Error {}
+export class TimeoutError extends Error {}
 
 export const handleApiError = (error: unknown): Error => {
-    if (axios.isAxiosError(error)) {
-        const axiosError = error as AxiosError;
+    if (axios.isAxiosError<{ message?: string }>(error)) {
+        if (error.code === 'ECONNABORTED') return new TimeoutError('Request timeout');
+        if (!error.response) return new NetworkError('Network error');
 
-        if (axiosError.code === 'ECONNABORTED') {
-            return new TimeoutError();
-        }
-
-        if (!axiosError.response) {
-            return new NetworkError();
-        }
-
-        const { status, data } = axiosError.response;
-        return new ApiError(
-            status,
-            data?.message || 'An error occurred',
-            data
-        );
+        const { status, data } = error.response;
+        return new ApiError(status, data?.message ?? 'An error occurred', data);
     }
-
     return error instanceof Error ? error : new Error('Unknown error');
 };
+```
 
-// Usage in component
+Use it where you catch:
+
+```typescript
 const fetchData = async () => {
     try {
-        const data = await postService.getPosts();
-        setPosts(data);
+        setPosts(await postService.getPosts());
     } catch (error) {
-        const handledError = handleApiError(error);
+        const handled = handleApiError(error);
 
-        if (handledError instanceof ApiError) {
-            if (handledError.statusCode === 404) {
-                showToast('Posts not found');
-            } else if (handledError.statusCode === 500) {
-                showToast('Server error');
-            }
-        } else if (handledError instanceof NetworkError) {
+        if (handled instanceof ApiError && handled.statusCode === 404) {
+            showToast('Posts not found');
+        } else if (handled instanceof NetworkError) {
             showToast('Please check your internet connection');
-        } else if (handledError instanceof TimeoutError) {
+        } else if (handled instanceof TimeoutError) {
             showToast('Request timeout. Please try again');
+        } else {
+            showToast('Something went wrong');
         }
     }
 };
@@ -437,7 +392,7 @@ const queryClient = new QueryClient({
         queries: {
             retry: 2,
             staleTime: 5 * 60 * 1000, // 5 minutes
-            cacheTime: 10 * 60 * 1000, // 10 minutes
+            gcTime: 10 * 60 * 1000, // unused cache is dropped after 10 minutes
         },
     },
 });
@@ -514,7 +469,7 @@ const useCreatePost = () => {
 
 // Usage in component
 const PostsScreen = () => {
-    const { data: posts, isLoading, error, refetch } = usePosts();
+    const { data: posts, isPending, isRefetching, error, refetch } = usePosts();
     const createPost = useCreatePost();
 
     const handleCreatePost = () => {
@@ -535,7 +490,7 @@ const PostsScreen = () => {
         );
     };
 
-    if (isLoading) {
+    if (isPending) {
         return <ActivityIndicator />;
     }
 
@@ -547,7 +502,7 @@ const PostsScreen = () => {
         <FlatList
             data={posts}
             renderItem={({ item }) => <PostItem post={item} />}
-            refreshing={isLoading}
+            refreshing={isRefetching}
             onRefresh={refetch}
         />
     );
@@ -559,119 +514,110 @@ const PostsScreen = () => {
 ### Installation
 
 ```bash
-npm install @apollo/client graphql
+npm install @apollo/client graphql rxjs
 ```
 
-### Setup
+### Setup and Usage
+
+In Apollo Client 4 the React hooks and provider come from `@apollo/client/react`, and the endpoint is configured with `HttpLink`.
 
 ```typescript
-import { ApolloClient, InMemoryCache, ApolloProvider, gql } from '@apollo/client';
+import { ApolloClient, gql, HttpLink, InMemoryCache, TypedDocumentNode } from '@apollo/client';
+import { ApolloProvider, useMutation, useQuery } from '@apollo/client/react';
+import { ActivityIndicator, Button, FlatList, Text } from 'react-native';
 
 const client = new ApolloClient({
-    uri: 'https://api.example.com/graphql',
+    link: new HttpLink({ uri: 'https://api.example.com/graphql' }),
     cache: new InMemoryCache(),
-    headers: {
-        authorization: `Bearer ${token}`,
-    },
 });
 
-const App = () => {
-    return (
-        <ApolloProvider client={client}>
-            {/* Your app components */}
-        </ApolloProvider>
-    );
-};
-```
+interface Post {
+    id: string;
+    title: string;
+}
 
-### Usage
-
-```typescript
-import { useQuery, useMutation, gql } from '@apollo/client';
-
-// Define query
-const GET_POSTS = gql`
+const GET_POSTS: TypedDocumentNode<{ posts: Post[] }> = gql`
     query GetPosts {
         posts {
             id
             title
-            body
-            author {
-                name
-            }
         }
     }
 `;
 
-// Define mutation
-const CREATE_POST = gql`
-    mutation CreatePost($title: String!, $body: String!) {
-        createPost(title: $title, body: $body) {
+const CREATE_POST: TypedDocumentNode<{ createPost: Post }, { title: string }> = gql`
+    mutation CreatePost($title: String!) {
+        createPost(title: $title) {
             id
             title
-            body
         }
     }
 `;
 
-// Use in component
-const PostsScreen = () => {
+function PostsScreen() {
     const { data, loading, error } = useQuery(GET_POSTS);
-    const [createPost] = useMutation(CREATE_POST);
-
-    const handleCreate = async () => {
-        try {
-            const result = await createPost({
-                variables: {
-                    title: 'New Post',
-                    body: 'Content',
-                },
-            });
-            console.log('Created:', result.data);
-        } catch (err) {
-            console.error('Error:', err);
-        }
-    };
+    const [createPost] = useMutation(CREATE_POST, { refetchQueries: [GET_POSTS] });
 
     if (loading) return <ActivityIndicator />;
     if (error) return <Text>Error: {error.message}</Text>;
 
     return (
-        <FlatList
-            data={data.posts}
-            renderItem={({ item }) => <PostItem post={item} />}
-        />
+        <>
+            <Button title="Add" onPress={() => createPost({ variables: { title: 'New post' } })} />
+            <FlatList data={data?.posts} renderItem={({ item }) => <Text>{item.title}</Text>} />
+        </>
     );
-};
+}
+
+export const App = () => (
+    <ApolloProvider client={client}>
+        <PostsScreen />
+    </ApolloProvider>
+);
 ```
 
 ## Offline Support and Caching
 
 ### Using React Query for Offline Support
 
-```typescript
-import { useQuery } from '@tanstack/react-query';
-import { onlineManager } from '@tanstack/react-query';
-import NetInfo from '@react-native-community/netinfo';
+```bash
+npx expo install @react-native-community/netinfo
+```
 
-// Setup network detection
-onlineManager.setEventListener((setOnline) => {
-    return NetInfo.addEventListener((state) => {
-        setOnline(!!state.isConnected);
-    });
+```typescript
+import NetInfo from '@react-native-community/netinfo';
+import { onlineManager, QueryClient, useQuery } from '@tanstack/react-query';
+
+export const queryClient = new QueryClient({
+    defaultOptions: {
+        queries: {
+            retry: 2,
+            staleTime: 5 * 60 * 1000, // data counts as fresh for 5 minutes
+            gcTime: 10 * 60 * 1000, // unused cache is dropped after 10 minutes
+        },
+    },
 });
 
-// Query with offline support
-const usePosts = () => {
-    return useQuery({
+// Tell TanStack Query when the device is online.
+onlineManager.setEventListener((setOnline) =>
+    NetInfo.addEventListener((state) => setOnline(!!state.isConnected)),
+);
+
+interface Post {
+    id: number;
+    title: string;
+}
+declare const getPosts: () => Promise<Post[]>;
+
+export const usePosts = () =>
+    useQuery({
         queryKey: ['posts'],
-        queryFn: () => postsApi.getPosts(),
-        staleTime: 5 * 60 * 1000,
-        cacheTime: 24 * 60 * 60 * 1000, // 24 hours
-        networkMode: 'offlineFirst', // Try cache first
+        queryFn: getPosts,
+        networkMode: 'offlineFirst', // try the request once even when offline
     });
-};
 ```
+
+This cache is in memory. To keep it across app restarts, use TanStack Query's persister packages.
 
 ### Manual Caching with AsyncStorage
 
@@ -759,7 +705,7 @@ const uploadImage = async (uri: string): Promise<string> => {
             },
             onUploadProgress: (progressEvent) => {
                 const percentCompleted = Math.round(
-                    (progressEvent.loaded * 100) / progressEvent.total
+                    (progressEvent.loaded * 100) / (progressEvent.total ?? 1)
                 );
                 console.log('Upload progress:', percentCompleted);
             },
@@ -788,7 +734,7 @@ const uploadImage = async (uri: string): Promise<string> => {
 1. **Not handling network errors** properly
 2. **Blocking UI during network calls** - always show loading states
 3. **Not implementing timeout** - requests can hang indefinitely
-4. **Exposing API keys** in code - use environment variables
+4. **Shipping secrets in the app** - anything bundled can be extracted, including `.env` values. Keep secrets on your server
 5. **Not validating response data** - can cause runtime errors
 6. **Ignoring HTTP status codes** - check beyond just success/failure
 7. **Not implementing request cancellation** - memory leaks

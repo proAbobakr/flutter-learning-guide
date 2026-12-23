@@ -328,7 +328,8 @@ async function loadUserData() {
         const user = await fetchUser(1);
         console.log("User:", user);
     } catch (e) {
-        console.log("Error:", e.message);
+        // In strict mode `e` is `unknown`, so narrow it first
+        console.log("Error:", e instanceof Error ? e.message : e);
     }
 }
 
@@ -630,18 +631,24 @@ enum Direction {
     WEST = "WEST"
 }
 
-// Const enum (for better performance)
+// Const enum: inlined by tsc, but poorly suited to Babel-based builds
+// like React Native's. Prefer a union type (below).
 const enum Direction {
     NORTH,
     SOUTH,
     EAST,
     WEST
 }
+
+// Often the simplest choice: a union of string literals, with no runtime code
+type Heading = "north" | "south" | "east" | "west";
 ```
+
+The snippets in this chapter reuse names to show alternatives side by side, so do not paste a whole block into one file.
 
 ## Key Differences to Remember
 
-1. **Type Annotations**: TypeScript uses `:` before types, Kotlin uses `:` after variable name
+1. **Type Annotations**: Both write `name: Type`; TypeScript uses lowercase primitives (`string`, `number`, `boolean`)
 2. **Null Safety**: TypeScript uses `| null`, Kotlin uses `?`
 3. **Immutability**: TypeScript uses `const` and `readonly`, Kotlin uses `val` and immutable collections
 4. **Async**: TypeScript uses Promises/async-await, Kotlin uses Coroutines

@@ -2,6 +2,8 @@
 
 ## Performance Optimization
 
+Some blocks below declare a name twice to show before and after. With the React Compiler enabled, much of the manual memoization is unnecessary. Measure before optimizing.
+
 ### 1. Preventing Unnecessary Re-renders
 
 #### React.memo
@@ -120,12 +122,13 @@ const OptimizedList: React.FC<{ data: Item[] }> = ({ data }) => {
             updateCellsBatchingPeriod={50}
             initialNumToRender={10}
             windowSize={5}
-            removeClippedSubviews={true}
-            // Memory optimization
-            onEndReachedThreshold={0.5}
+            // removeClippedSubviews can leave content missing; test if you enable it
         />
     );
 };
+
+// For long or complex lists, also consider FlashList (@shopify/flash-list),
+// which recycles views much as RecyclerView does.
 
 // Memoized item component
 const ItemComponent = React.memo(({ item }: { item: Item }) => {
@@ -141,21 +144,13 @@ const ItemComponent = React.memo(({ item }: { item: Item }) => {
 ### 3. Image Optimization
 
 ```typescript
-import FastImage from 'react-native-fast-image';
+import { Image } from 'expo-image';
 
-const OptimizedImage = ({ uri }: { uri: string }) => {
-    return (
-        <FastImage
-            style={styles.image}
-            source={{
-                uri,
-                priority: FastImage.priority.normal,
-                cache: FastImage.cacheControl.immutable,
-            }}
-            resizeMode={FastImage.resizeMode.cover}
-        />
-    );
-};
+const OptimizedImage = ({ uri }: { uri: string }) => (
+    <Image source={uri} style={styles.image} contentFit="cover" cachePolicy="memory-disk" />
+);
+
+// The examples below use Image from 'react-native'
 
 // For local images, use require for bundling
 const LocalImage = () => {
@@ -187,7 +182,7 @@ const LazyImage = ({ uri }: { uri: string }) => {
 ### 4. Bundle Size Optimization
 
 ```typescript
-// Use dynamic imports for large libraries
+// Defer rarely used screens until they are needed
 const HeavyComponent = React.lazy(() => import('./HeavyComponent'));
 
 const App = () => {
@@ -198,8 +193,11 @@ const App = () => {
     );
 };
 
-// Analyze bundle size
-// Run: npx react-native-bundle-visualizer
+// Analyze bundle size in an Expo project with Expo Atlas:
+// EXPO_ATLAS=true npx expo export --platform android
+// npx expo-atlas
+//
+// Community CLI: npx react-native-bundle-visualizer
 ```
 
 ## Testing Strategies
@@ -245,72 +243,52 @@ describe('Validation Utils', () => {
 });
 ```
 
-### 2. Component Testing
+### 2. Component and Hook Testing
+
+`render`, `fireEvent`, `renderHook` and `act` are asynchronous in React Native Testing Library 14. The separate `@testing-library/react-hooks` package is no longer needed.
 
 ```typescript
-// components/Button.test.tsx
-import { render, fireEvent } from '@testing-library/react-native';
-import { Button } from './Button';
+// Counter.tsx
+import { useState } from 'react';
+import { Pressable, Text } from 'react-native';
 
-describe('Button Component', () => {
-    it('renders correctly', () => {
-        const { getByText } = render(<Button title="Press Me" />);
-        expect(getByText('Press Me')).toBeTruthy();
-    });
+export const useCounter = (initial = 0) => {
+    const [count, setCount] = useState(initial);
+    return { count, increment: () => setCount((c) => c + 1) };
+};
 
-    it('calls onPress when pressed', () => {
-        const onPressMock = jest.fn();
-        const { getByText } = render(
-            <Button title="Press Me" onPress={onPressMock} />
-        );
-
-        fireEvent.press(getByText('Press Me'));
-        expect(onPressMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('is disabled when loading', () => {
-        const { getByText } = render(
-            <Button title="Press Me" loading={true} />
-        );
-
-        const button = getByText('Press Me');
-        expect(button.props.accessibilityState.disabled).toBe(true);
-    });
-});
+export function CounterButton({ disabled, onPress }: { disabled?: boolean; onPress?: () => void }) {
+    return (
+        <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}>
+            <Text>Press Me</Text>
+        </Pressable>
+    );
+}
 ```
 
-### 3. Hook Testing
-
 ```typescript
-// hooks/useCounter.test.ts
-import { renderHook, act } from '@testing-library/react-hooks';
-import { useCounter } from './useCounter';
+// Counter.test.tsx
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
+import { CounterButton, useCounter } from './Counter';
 
-describe('useCounter', () => {
-    it('should initialize with default value', () => {
-        const { result } = renderHook(() => useCounter());
-        expect(result.current.count).toBe(0);
-    });
+test('calls onPress', async () => {
+    const onPress = jest.fn();
+    await render(<CounterButton onPress={onPress} />);
 
-    it('should increment counter', () => {
-        const { result } = renderHook(() => useCounter());
+    await fireEvent.press(screen.getByRole('button', { name: 'Press Me' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+});
 
-        act(() => {
-            result.current.increment();
-        });
+test('can be disabled', async () => {
+    await render(<CounterButton disabled />);
+    expect(screen.getByRole('button')).toBeDisabled();
+});
 
-        expect(result.current.count).toBe(1);
-    });
+test('increments the counter', async () => {
+    const { result } = await renderHook(() => useCounter(5));
 
-    it('should decrement counter', () => {
-        const { result } = renderHook(() => useCounter(5));
-
-        act(() => {
-            result.current.decrement();
-        });
-
-        expect(result.current.count).toBe(4);
-    });
+    await act(() => result.current.increment());
+    expect(result.current.count).toBe(6);
 });
 ```
 
@@ -331,15 +309,15 @@ describe('LoginScreen', () => {
             token: 'fake-token',
         });
 
-        const { getByPlaceholderText, getByText } = render(<LoginScreen />);
+        const { getByPlaceholderText, getByText } = await render(<LoginScreen />);
 
         const emailInput = getByPlaceholderText('Email');
         const passwordInput = getByPlaceholderText('Password');
         const submitButton = getByText('Login');
 
-        fireEvent.changeText(emailInput, 'test@example.com');
-        fireEvent.changeText(passwordInput, 'password123');
-        fireEvent.press(submitButton);
+        await fireEvent.changeText(emailInput, 'test@example.com');
+        await fireEvent.changeText(passwordInput, 'password123');
+        await fireEvent.press(submitButton);
 
         await waitFor(() => {
             expect(mockLogin).toHaveBeenCalledWith(
@@ -354,13 +332,13 @@ describe('LoginScreen', () => {
             new Error('Invalid credentials')
         );
 
-        const { getByPlaceholderText, getByText, findByText } = render(
+        const { getByPlaceholderText, getByText, findByText } = await render(
             <LoginScreen />
         );
 
-        fireEvent.changeText(getByPlaceholderText('Email'), 'test@example.com');
-        fireEvent.changeText(getByPlaceholderText('Password'), 'wrong');
-        fireEvent.press(getByText('Login'));
+        await fireEvent.changeText(getByPlaceholderText('Email'), 'test@example.com');
+        await fireEvent.changeText(getByPlaceholderText('Password'), 'wrong');
+        await fireEvent.press(getByText('Login'));
 
         const errorMessage = await findByText('Invalid credentials');
         expect(errorMessage).toBeTruthy();
@@ -368,38 +346,17 @@ describe('LoginScreen', () => {
 });
 ```
 
+For end-to-end tests on a real device or emulator (the role of Espresso), look at [Maestro](https://maestro.dev) or Detox.
+
 ## Debugging Techniques
 
-### 1. React DevTools
+### 1. React Native DevTools
 
-```bash
-# Install
-npm install -g react-devtools
+Press `j` in the Metro terminal to open it. It includes a console, breakpoints, the component tree, a React profiler and memory tools. There is nothing to install.
 
-# Run
-react-devtools
+### 2. Native Debugging
 
-# In your app (index.js)
-if (__DEV__) {
-    require('react-devtools');
-}
-```
-
-### 2. Flipper Integration
-
-```typescript
-// Enable in your app
-import { useEffect } from 'react';
-
-if (__DEV__) {
-    require('react-native-flipper').addPlugin(/* your plugin */);
-}
-
-// Network debugging
-import NetworkLogger from 'react-native-network-logger';
-
-<NetworkLogger />
-```
+Flipper is no longer part of React Native. Use Android Studio (Logcat, profilers, network inspector) and Xcode for native code. Expo development builds also list network requests in DevTools.
 
 ### 3. Console Debugging
 
@@ -431,17 +388,16 @@ logger.error('Failed to fetch data', error);
 ### 4. Performance Monitoring
 
 ```typescript
-import { InteractionManager } from 'react-native';
+import { useEffect } from 'react';
+import { View } from 'react-native';
 
-// Measure screen render time
+// Run non-urgent work once the app is idle
 const MyScreen = () => {
     useEffect(() => {
-        const startTime = Date.now();
-
-        InteractionManager.runAfterInteractions(() => {
-            const endTime = Date.now();
-            console.log(`Screen rendered in ${endTime - startTime}ms`);
+        const handle = requestIdleCallback(() => {
+            console.log('Idle: safe to prefetch');
         });
+        return () => cancelIdleCallback(handle);
     }, []);
 
     return <View />;
@@ -535,90 +491,40 @@ import { styles } from './styles';
 
 ### 1. Secure Storage
 
+Use `expo-secure-store` (shown in [Popular Libraries](./RN-04-popular-libraries.md)) or `react-native-keychain`. Both use the Android Keystore and iOS Keychain. Store a refresh token, not the user's password.
+
 ```typescript
 import * as Keychain from 'react-native-keychain';
 
-// Store sensitive data
-export const storeCredentials = async (
-    username: string,
-    password: string
-) => {
-    try {
-        await Keychain.setGenericPassword(username, password);
-    } catch (error) {
-        console.error('Error storing credentials:', error);
-    }
+export const saveToken = (token: string) =>
+    Keychain.setGenericPassword('session', token);
+
+export const readToken = async () => {
+    const credentials = await Keychain.getGenericPassword();
+    return credentials ? credentials.password : null;
 };
 
-// Retrieve sensitive data
-export const getCredentials = async () => {
-    try {
-        const credentials = await Keychain.getGenericPassword();
-        if (credentials) {
-            return {
-                username: credentials.username,
-                password: credentials.password,
-            };
-        }
-        return null;
-    } catch (error) {
-        console.error('Error retrieving credentials:', error);
-        return null;
-    }
-};
-
-// Remove credentials
-export const removeCredentials = async () => {
-    try {
-        await Keychain.resetGenericPassword();
-    } catch (error) {
-        console.error('Error removing credentials:', error);
-    }
-};
+export const clearToken = () => Keychain.resetGenericPassword();
 ```
 
-### 2. Environment Variables
+### 2. Environment Variables Are Not Secrets
+
+Expo reads variables prefixed with `EXPO_PUBLIC_` from `.env`. Community CLI projects often use `react-native-config`. Either way, **the values are built into the app and anyone can extract them**, just like `BuildConfig` fields in an APK.
 
 ```typescript
-// .env file
-API_BASE_URL=https://api.example.com
-API_KEY=your_api_key_here
+// Fine: public configuration
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL;
 
-// React Native Config
-import Config from 'react-native-config';
-
-export const API_BASE_URL = Config.API_BASE_URL;
-export const API_KEY = Config.API_KEY;
-
-// NEVER commit .env to git
-// Add to .gitignore
+// Never: a secret key, whether written here or read from .env
+// const PAYMENT_SECRET = 'sk_live_...';
 ```
 
 ### 3. API Security
 
-```typescript
-// Don't expose API keys in code
-// ❌ Bad
-const API_KEY = 'sk_live_abc123';
-
-// ✅ Good - use environment variables
-const API_KEY = Config.API_KEY;
-
-// Use HTTPS only
-const apiClient = axios.create({
-    baseURL: 'https://api.example.com', // Not http://
-});
-
-// Implement certificate pinning for sensitive apps
-import { fetch } from 'react-native-ssl-pinning';
-
-fetch('https://api.example.com', {
-    method: 'GET',
-    sslPinning: {
-        certs: ['cert1', 'cert2'],
-    },
-});
-```
+- Keep secret keys on your server, and have the app call your server.
+- Use HTTPS only.
+- Authenticate each user with short-lived tokens.
+- For high-risk apps, consider certificate pinning, and plan how you will rotate certificates.
 
 ## Memory Management
 
@@ -645,7 +551,7 @@ const MyComponent = () => {
 ### 2. Avoid Memory Leaks
 
 ```typescript
-// ❌ Bad - can cause memory leak
+// ❌ Bad - a late or out-of-order response still updates state
 const MyComponent = () => {
     useEffect(() => {
         fetchData().then(data => {
@@ -655,24 +561,24 @@ const MyComponent = () => {
     }, []);
 };
 
-// ✅ Good - check if mounted
+// ✅ Good - ignore results after cleanup
 const MyComponent = () => {
     useEffect(() => {
-        let isMounted = true;
+        let ignore = false;
 
         fetchData().then(data => {
-            if (isMounted) {
+            if (!ignore) {
                 setState(data);
             }
         });
 
         return () => {
-            isMounted = false;
+            ignore = true;
         };
     }, []);
 };
 
-// ✅ Better - use AbortController
+// ✅ Better - also cancel the request with AbortController
 const MyComponent = () => {
     useEffect(() => {
         const abortController = new AbortController();
@@ -735,7 +641,7 @@ const checkScreenReader = async () => {
 ## Production Checklist
 
 - [ ] Environment variables configured
-- [ ] API keys secured
+- [ ] No secrets in the app bundle
 - [ ] Error tracking implemented (Sentry)
 - [ ] Analytics integrated
 - [ ] Performance monitoring enabled

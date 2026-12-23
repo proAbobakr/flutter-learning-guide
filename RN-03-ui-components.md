@@ -304,13 +304,6 @@ const MyImage = () => {
                 style={styles.image}
                 resizeMode="cover"  // cover, contain, stretch, repeat, center
             />
-
-            {/* With loading */}
-            <Image
-                source={{ uri: 'https://example.com/image.jpg' }}
-                style={styles.image}
-                loadingIndicatorSource={require('../assets/loading.gif')}
-            />
         </>
     );
 };
@@ -643,15 +636,8 @@ const styles = StyleSheet.create({
 
 ```typescript
 const MyComponent = ({ color, size }: { color: string; size: number }) => {
-    const dynamicStyles = StyleSheet.create({
-        box: {
-            width: size,
-            height: size,
-            backgroundColor: color,
-        },
-    });
-
-    return <View style={[styles.base, dynamicStyles.box]} />;
+    // Pass runtime values as a style object. StyleSheet.create is for static styles.
+    return <View style={[styles.base, { width: size, height: size, backgroundColor: color }]} />;
 };
 ```
 
@@ -703,75 +689,62 @@ MyComponent.android.tsx # Android-specific
 import MyComponent from './MyComponent';
 ```
 
-## Native Modules and Bridges
+## Native Modules
 
-### Using Native Modules
+To call Kotlin or Swift from JavaScript, the current options are:
 
-```typescript
-import { NativeModules } from 'react-native';
+| Option | Use it when |
+|---|---|
+| [Expo Modules API](https://docs.expo.dev/modules/overview/) | You want to write Kotlin and Swift with little boilerplate |
+| [Turbo Native Modules](https://reactnative.dev/docs/turbo-native-modules-introduction) | You want React Native's built-in approach, with a typed spec and code generation |
 
-const { MyNativeModule } = NativeModules;
-
-// Call native method
-MyNativeModule.doSomething(param1, param2)
-    .then(result => console.log(result))
-    .catch(error => console.error(error));
-```
+`NativeModules.MyModule`, seen in older tutorials, belongs to the legacy architecture. Check for an existing library before writing your own.
 
 ### Popular Native Libraries
 
-#### React Native Gesture Handler
+Reanimated 4 requires the New Architecture and the `react-native-worklets` package:
+
+```bash
+npx expo install react-native-gesture-handler react-native-reanimated react-native-worklets
+```
+
+#### React Native Gesture Handler with Reanimated
+
+Gesture Handler 3 configures gestures with hooks. Tutorials using `Gesture.Pan()` show the previous builder API.
 
 ```typescript
-import { GestureHandlerRootView, GestureDetector, Gesture } from 'react-native-gesture-handler';
+import { StyleSheet, View } from 'react-native';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
-const MyComponent = () => {
-    const tap = Gesture.Tap()
-        .onStart(() => console.log('Tap started'))
-        .onEnd(() => console.log('Tap ended'));
+// Drag a box and let it spring back. The callbacks run on the UI thread.
+export function DraggableBox() {
+    const x = useSharedValue(0);
 
-    const pan = Gesture.Pan()
-        .onUpdate((e) => {
-            console.log('Pan:', e.translationX, e.translationY);
-        });
+    const pan = usePanGesture({
+        onUpdate: (e) => {
+            x.value = e.translationX;
+        },
+        onDeactivate: () => {
+            x.value = withSpring(0);
+        },
+    });
+
+    const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
 
     return (
-        <GestureHandlerRootView style={{ flex: 1 }}>
-            <GestureDetector gesture={tap}>
-                <View />
+        <GestureHandlerRootView style={styles.root}>
+            <GestureDetector gesture={pan}>
+                <Animated.View style={[styles.box, style]} />
             </GestureDetector>
         </GestureHandlerRootView>
     );
-};
-```
+}
 
-#### React Native Reanimated
-
-```typescript
-import Animated, {
-    useSharedValue,
-    useAnimatedStyle,
-    withSpring,
-} from 'react-native-reanimated';
-
-const MyAnimatedComponent = () => {
-    const offset = useSharedValue(0);
-
-    const animatedStyles = useAnimatedStyle(() => ({
-        transform: [{ translateX: offset.value }],
-    }));
-
-    const moveBox = () => {
-        offset.value = withSpring(offset.value + 100);
-    };
-
-    return (
-        <>
-            <Animated.View style={[styles.box, animatedStyles]} />
-            <Button title="Move" onPress={moveBox} />
-        </>
-    );
-};
+const styles = StyleSheet.create({
+    root: { flex: 1 },
+    box: { width: 80, height: 80, backgroundColor: '#007AFF' },
+});
 ```
 
 ## Modal and Overlays
@@ -824,18 +797,21 @@ const styles = StyleSheet.create({
 });
 ```
 
-## SafeAreaView (iOS Notch Handling)
+## Safe Areas (Notches and System Bars)
+
+The `SafeAreaView` exported by `react-native` is deprecated and only ever handled iOS. Use `react-native-safe-area-context`, which matters on Android too now that apps draw edge to edge.
 
 ```typescript
-import { SafeAreaView, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-const MyScreen = () => {
-    return (
+const App = () => (
+    <SafeAreaProvider>
         <SafeAreaView style={styles.container}>
-            {/* Content automatically avoids notches and home indicator */}
+            {/* Content avoids notches and system bars */}
         </SafeAreaView>
-    );
-};
+    </SafeAreaProvider>
+);
 
 const styles = StyleSheet.create({
     container: {
@@ -848,7 +824,7 @@ const styles = StyleSheet.create({
 ## KeyboardAvoidingView
 
 ```typescript
-import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Platform, TextInput } from 'react-native';
 
 const MyForm = () => {
     return (
@@ -874,7 +850,7 @@ const MyForm = () => {
 7. **Optimize images** (use appropriate sizes and formats)
 8. **Avoid inline styles** (they create new objects on each render)
 9. **Use memo for expensive components**
-10. **Handle safe areas** properly for iOS
+10. **Handle safe areas** on both platforms
 
 ## Common Pitfalls
 
@@ -883,7 +859,7 @@ const MyForm = () => {
 3. **Not optimizing FlatList** - performance problems
 4. **Inline functions in renderItem** - causes unnecessary re-renders
 5. **Not handling screen sizes** - looks bad on tablets
-6. **Missing safe area handling** - content hidden on iOS
+6. **Missing safe area handling** - content hidden behind notches and system bars
 7. **Heavy computations in render** - UI becomes sluggish
 
 ## Next Steps

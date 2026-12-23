@@ -6,6 +6,8 @@ A comprehensive guide to help Kotlin Android developers transition to React Nati
 
 This guide is specifically designed for Android developers with Kotlin experience who want to learn React Native and TypeScript. We'll draw parallels between Android/Kotlin concepts and their React Native/TypeScript equivalents to accelerate your learning.
 
+> Setup commands and library advice were checked in December 2026 against Expo SDK 58 and React Native 0.88. This ecosystem moves quickly, so confirm versions in the official docs.
+
 ## 🧪 Example Project
 
 [`example-app/`](./example-app/) is a runnable Expo + TypeScript app showing the network layer, repository, dependency injection, state management and lifecycle topics below.
@@ -34,12 +36,12 @@ This guide is specifically designed for Android developers with Kotlin experienc
    - Layout system (Flexbox)
    - Styling with StyleSheet
    - Platform-specific code
-   - Native modules and bridges
+   - Native modules
 
 4. [Popular Libraries & Ecosystem](./RN-04-popular-libraries.md)
    - Essential packages
    - React Navigation
-   - UI libraries (React Native Paper, NativeBase, etc.)
+   - UI libraries (React Native Paper, React Native Elements, gluestack-ui)
    - Form handling
    - Animation libraries
    - Platform-specific integrations
@@ -61,8 +63,8 @@ This guide is specifically designed for Android developers with Kotlin experienc
    - Redux & Redux Toolkit
    - MobX
    - Zustand
-   - Recoil
    - Jotai
+   - Server state with TanStack Query
    - Detailed comparison matrix
    - When to use each solution
    - Migration strategies
@@ -98,54 +100,30 @@ This guide is specifically designed for Android developers with Kotlin experienc
 
 ### Installation
 
-#### Using React Native CLI
+#### Using Expo (recommended)
 ```bash
-# Install React Native CLI
-npm install -g react-native-cli
-
-# Create a new React Native project with TypeScript
-npx react-native init MyApp --template react-native-template-typescript
-
-# Navigate to project
+npx create-expo-app@latest MyApp
 cd MyApp
-
-# Run on Android
-npx react-native run-android
-
-# Run on iOS (macOS only)
-npx react-native run-ios
+npx expo start      # press "a" for Android, or scan the QR code with Expo Go
 ```
+There is nothing to install globally. For a minimal TypeScript project without file-based routing, add `--template blank-typescript`.
 
-#### Using Expo (Recommended for beginners)
+#### Using the React Native Community CLI
+Use this when you want to own the `android/` and `ios/` folders from the start. It needs Android Studio (and Xcode on macOS) set up first.
+
 ```bash
-# Install Expo CLI
-npm install -g expo-cli
-
-# Create a new project
-expo init MyApp
-
-# Choose "blank (TypeScript)" template
-
-# Navigate to project
+npx @react-native-community/cli@latest init MyApp
 cd MyApp
-
-# Start development server
-expo start
+npm run android
+npm run ios        # macOS only
 ```
+TypeScript is the default. The old global `react-native-cli` and `expo-cli` packages should not be used.
 
 ### Development Environment Setup
 ```bash
-# Verify Node.js installation
-node --version
-
-# Verify npm installation
+node --version      # use a current LTS release
 npm --version
-
-# Install TypeScript globally (optional)
-npm install -g typescript
-
-# Verify TypeScript
-tsc --version
+npx tsc --version   # TypeScript is installed per project
 ```
 
 ## 🎓 Learning Path
@@ -183,6 +161,8 @@ Each section contains:
 | Retrofit | Axios, Fetch API |
 | Navigation Component | React Navigation |
 | Dagger/Hilt | Context API, DI libraries |
+| SharedPreferences/DataStore | AsyncStorage, MMKV |
+| Android Keystore | expo-secure-store, react-native-keychain |
 
 ## 🔗 Additional Resources
 

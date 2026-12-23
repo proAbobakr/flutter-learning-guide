@@ -7,14 +7,14 @@
 | Android | React Native | Purpose |
 |---------|--------------|---------|
 | Retrofit | Axios, Fetch API | HTTP client |
-| Room | AsyncStorage, Realm, WatermelonDB | Local database |
-| Glide/Picasso | react-native-fast-image | Image loading |
+| Room | expo-sqlite, WatermelonDB | Local database |
+| Glide/Picasso | expo-image | Image loading |
 | Navigation Component | React Navigation | Navigation |
 | Dagger/Hilt | Context API, InversifyJS | Dependency injection |
-| WorkManager | react-native-background-task | Background tasks |
+| WorkManager | expo-background-task | Background tasks |
 | Firebase | @react-native-firebase/* | Backend services |
 | Crashlytics | @sentry/react-native | Crash reporting |
-| LeakCanary | react-devtools | Memory profiling |
+| Android Studio Profiler | React Native DevTools (JS memory) | Memory profiling |
 
 ## Navigation
 
@@ -122,38 +122,38 @@ const DetailsScreen = () => {
 
 #### Bottom Tab Navigation (Like BottomNavigationView)
 
-```typescript
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import Icon from 'react-native-vector-icons/Ionicons';
+Icons come from `@expo/vector-icons`. Without Expo, install one package per icon family, such as `@react-native-vector-icons/ionicons`; the single `react-native-vector-icons` package is deprecated.
 
+```typescript
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { View } from 'react-native';
+
+const HomeScreen = () => <View />;
+const ProfileScreen = () => <View />;
 const Tab = createBottomTabNavigator();
 
-const TabNavigator = () => {
-    return (
-        <Tab.Navigator
-            screenOptions={({ route }) => ({
-                tabBarIcon: ({ focused, color, size }) => {
-                    let iconName: string;
-
-                    if (route.name === 'Home') {
-                        iconName = focused ? 'home' : 'home-outline';
-                    } else if (route.name === 'Profile') {
-                        iconName = focused ? 'person' : 'person-outline';
-                    }
-
-                    return <Icon name={iconName} size={size} color={color} />;
-                },
-                tabBarActiveTintColor: '#007AFF',
-                tabBarInactiveTintColor: 'gray',
-            })}
-        >
-            <Tab.Screen name="Home" component={HomeScreen} />
-            <Tab.Screen name="Search" component={SearchScreen} />
-            <Tab.Screen name="Profile" component={ProfileScreen} />
-        </Tab.Navigator>
-    );
-};
+export const TabNavigator = () => (
+    <Tab.Navigator screenOptions={{ tabBarActiveTintColor: '#007AFF' }}>
+        <Tab.Screen
+            name="Home"
+            component={HomeScreen}
+            options={{
+                tabBarIcon: ({ color, size }) => <Ionicons name="home" color={color} size={size} />,
+            }}
+        />
+        <Tab.Screen
+            name="Profile"
+            component={ProfileScreen}
+            options={{
+                tabBarIcon: ({ color, size }) => <Ionicons name="person" color={color} size={size} />,
+            }}
+        />
+    </Tab.Navigator>
+);
 ```
+
+In React Navigation 7, `navigate` to a screen lower in the stack pushes a new copy. Use `popTo` to go back to it.
 
 #### Drawer Navigation (Like NavigationDrawer)
 
@@ -184,28 +184,25 @@ const DrawerNavigator = () => {
 ### React Native Paper (Material Design)
 
 ```bash
-npm install react-native-paper
-npm install react-native-vector-icons
+npm install react-native-paper react-native-safe-area-context
 ```
 
 ```typescript
-import { Provider as PaperProvider, Button, Card, Title } from 'react-native-paper';
+import { Button, Card, PaperProvider, Text } from 'react-native-paper';
 
-const App = () => {
-    return (
-        <PaperProvider>
-            <Card>
-                <Card.Content>
-                    <Title>Card Title</Title>
-                </Card.Content>
-                <Card.Actions>
-                    <Button mode="contained">Save</Button>
-                    <Button mode="outlined">Cancel</Button>
-                </Card.Actions>
-            </Card>
-        </PaperProvider>
-    );
-};
+export const App = () => (
+    <PaperProvider>
+        <Card>
+            <Card.Content>
+                <Text variant="titleLarge">Card title</Text>
+            </Card.Content>
+            <Card.Actions>
+                <Button mode="outlined">Cancel</Button>
+                <Button mode="contained">Save</Button>
+            </Card.Actions>
+        </Card>
+    </PaperProvider>
+);
 ```
 
 ### React Native Elements
@@ -239,28 +236,9 @@ const MyComponent = () => {
 };
 ```
 
-### NativeBase
+### gluestack-ui
 
-```bash
-npm install native-base
-```
-
-```typescript
-import { NativeBaseProvider, Box, Button, VStack } from 'native-base';
-
-const App = () => {
-    return (
-        <NativeBaseProvider>
-            <VStack space={4} alignItems="center">
-                <Box bg="primary.500" p={4} rounded="md">
-                    <Text color="white">Box Component</Text>
-                </Box>
-                <Button colorScheme="primary">Press Me</Button>
-            </VStack>
-        </NativeBaseProvider>
-    );
-};
-```
+[gluestack-ui](https://gluestack.io) is the successor to NativeBase, which is deprecated. It copies component source into your project, so you can edit it. Follow its current installation guide.
 
 ## Form Handling
 
@@ -405,43 +383,31 @@ const LoginForm = () => {
 ### React Native Reanimated (Recommended)
 
 ```bash
-npm install react-native-reanimated
+npx expo install react-native-reanimated react-native-worklets
 ```
 
 ```typescript
+import { Button, StyleSheet } from 'react-native';
 import Animated, {
-    useSharedValue,
     useAnimatedStyle,
-    withTiming,
-    withSpring,
+    useSharedValue,
     withRepeat,
+    withTiming,
 } from 'react-native-reanimated';
 
-const AnimatedBox = () => {
+export function AnimatedBox() {
     const offset = useSharedValue(0);
     const opacity = useSharedValue(1);
 
     const animatedStyles = useAnimatedStyle(() => ({
-        transform: [
-            { translateX: offset.value },
-            { scale: 1 + offset.value / 200 },
-        ],
+        transform: [{ translateX: offset.value }],
         opacity: opacity.value,
     }));
 
     const animateBox = () => {
-        // Spring animation
-        offset.value = withSpring(100);
-
-        // Timing animation
         opacity.value = withTiming(0.5, { duration: 300 });
-
-        // Repeat animation
-        offset.value = withRepeat(
-            withTiming(100, { duration: 1000 }),
-            -1,  // Infinite
-            true // Reverse
-        );
+        // -1 repeats forever, true reverses on each pass
+        offset.value = withRepeat(withTiming(100, { duration: 1000 }), -1, true);
     };
 
     return (
@@ -450,7 +416,11 @@ const AnimatedBox = () => {
             <Button title="Animate" onPress={animateBox} />
         </>
     );
-};
+}
+
+const styles = StyleSheet.create({
+    box: { width: 80, height: 80, backgroundColor: '#007AFF' },
+});
 ```
 
 ### Lottie (JSON Animations)
@@ -543,63 +513,45 @@ const clearAll = async () => {
 };
 ```
 
-### Realm (Like Room Database)
+### expo-sqlite (Closest to Room)
 
 ```bash
-npm install realm
+npx expo install expo-sqlite
 ```
 
 ```typescript
-import Realm from 'realm';
+import * as SQLite from 'expo-sqlite';
 
-// Define schema
-class User extends Realm.Object {
-    static schema = {
-        name: 'User',
-        properties: {
-            id: 'int',
-            name: 'string',
-            email: 'string?',
-            createdAt: 'date',
-        },
-        primaryKey: 'id',
-    };
+interface User {
+    id: number;
+    name: string;
 }
 
-// Open database
-const realm = await Realm.open({
-    schema: [User],
-    schemaVersion: 1,
-});
+export async function demo() {
+    const db = await SQLite.openDatabaseAsync('app.db');
+    await db.execAsync('CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
 
-// Create
-realm.write(() => {
-    realm.create('User', {
-        id: 1,
-        name: 'John Doe',
-        email: 'john@example.com',
-        createdAt: new Date(),
-    });
-});
+    // Always bind parameters; never build SQL by concatenating input.
+    await db.runAsync('INSERT INTO users (name) VALUES (?)', 'John');
+    return db.getAllAsync<User>('SELECT * FROM users WHERE name LIKE ?', 'Jo%');
+}
+```
 
-// Read
-const users = realm.objects('User');
-const user = realm.objectForPrimaryKey('User', 1);
+For typed queries and migrations, add an ORM such as Drizzle. You may also meet Realm in older projects; MongoDB has ended its Atlas Device Sync service, so weigh that before starting with it.
 
-// Update
-realm.write(() => {
-    user.name = 'Jane Doe';
-});
+### Secure Storage (Like Android Keystore)
 
-// Delete
-realm.write(() => {
-    realm.delete(user);
-});
+AsyncStorage is not encrypted. Keep tokens in secure storage.
 
-// Query
-const filteredUsers = realm
-    .objects('User')
-    .filtered('name CONTAINS[c] $0', 'John');
+```typescript
+import * as SecureStore from 'expo-secure-store';
+
+// Backed by the Android Keystore and the iOS Keychain.
+export const tokens = {
+    get: () => SecureStore.getItemAsync('auth_token'),
+    set: (token: string) => SecureStore.setItemAsync('auth_token', token),
+    clear: () => SecureStore.deleteItemAsync('auth_token'),
+};
 ```
 
 ### WatermelonDB (High-Performance)
@@ -656,7 +608,9 @@ const daysDiff = differenceInDays(new Date(2024, 11, 31), now);
 const parsed = parseISO('2024-01-15T10:30:00');
 ```
 
-### Moment.js (Popular but heavy)
+### Moment.js (Legacy, maintenance mode)
+
+Do not choose it for new code. It is shown so you recognise it.
 
 ```bash
 npm install moment
@@ -673,63 +627,40 @@ const daysDiff = moment('2024-12-31').diff(moment(), 'days');
 
 ## Image Handling
 
-### react-native-fast-image
+### expo-image
 
 ```bash
-npm install react-native-fast-image
+npx expo install expo-image expo-image-picker
 ```
+
+It caches on disk and in memory, like Glide. `react-native-fast-image`, common in older tutorials, is no longer the safe default.
 
 ```typescript
-import FastImage from 'react-native-fast-image';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 
-const MyImage = () => {
-    return (
-        <FastImage
-            style={{ width: 200, height: 200 }}
-            source={{
-                uri: 'https://example.com/image.jpg',
-                priority: FastImage.priority.high,
-                cache: FastImage.cacheControl.immutable,
-            }}
-            resizeMode={FastImage.resizeMode.cover}
-        />
-    );
-};
-```
+export const Avatar = ({ uri }: { uri: string }) => (
+    <Image
+        source={uri}
+        style={{ width: 200, height: 200 }}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        transition={200}
+    />
+);
 
-### react-native-image-picker
-
-```bash
-npm install react-native-image-picker
-```
-
-```typescript
-import { launchImageLibrary, launchCamera } from 'react-native-image-picker';
-
-const pickImage = () => {
-    launchImageLibrary({
-        mediaType: 'photo',
+export const pickImage = async (): Promise<string | null> => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
         quality: 0.8,
-    }, (response) => {
-        if (response.assets) {
-            const image = response.assets[0];
-            console.log('Image URI:', image.uri);
-        }
     });
-};
-
-const takePhoto = () => {
-    launchCamera({
-        mediaType: 'photo',
-        quality: 0.8,
-    }, (response) => {
-        if (response.assets) {
-            const photo = response.assets[0];
-            console.log('Photo URI:', photo.uri);
-        }
-    });
+    return result.canceled ? null : result.assets[0].uri;
 };
 ```
+
+Without Expo, `react-native-image-picker` is the usual choice for picking photos.
+
+
 
 ## Permissions
 
@@ -743,6 +674,7 @@ npm install react-native-permissions
 import { check, request, PERMISSIONS, RESULTS } from 'react-native-permissions';
 
 const checkCameraPermission = async () => {
+    // Expo modules have their own helpers, e.g. ImagePicker.requestCameraPermissionsAsync()
     const result = await check(PERMISSIONS.ANDROID.CAMERA);
 
     switch (result) {
@@ -765,52 +697,26 @@ const checkCameraPermission = async () => {
 
 ## Testing Libraries
 
-### Jest (Built-in)
-
-```typescript
-// MyComponent.test.tsx
-import { render, fireEvent } from '@testing-library/react-native';
-import MyComponent from './MyComponent';
-
-describe('MyComponent', () => {
-    it('renders correctly', () => {
-        const { getByText } = render(<MyComponent />);
-        expect(getByText('Hello')).toBeTruthy();
-    });
-
-    it('handles button press', () => {
-        const { getByText } = render(<MyComponent />);
-        const button = getByText('Press Me');
-        fireEvent.press(button);
-        // Assert expected behavior
-    });
-});
-```
-
-### React Native Testing Library
+### Jest with React Native Testing Library
 
 ```bash
-npm install --save-dev @testing-library/react-native
+npx expo install jest-expo jest @testing-library/react-native test-renderer -- --save-dev
 ```
 
+Add `"jest": { "preset": "jest-expo" }` to `package.json`. In version 14 of the library, `render`, `fireEvent`, `renderHook` and `act` are all asynchronous.
+
 ```typescript
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 describe('LoginScreen', () => {
     it('submits form with valid data', async () => {
-        render(<LoginScreen />);
+        await render(<LoginScreen />);
 
-        const emailInput = screen.getByPlaceholderText('Email');
-        const passwordInput = screen.getByPlaceholderText('Password');
-        const submitButton = screen.getByText('Submit');
+        await fireEvent.changeText(screen.getByPlaceholderText('Email'), 'test@example.com');
+        await fireEvent.changeText(screen.getByPlaceholderText('Password'), 'password123');
+        await fireEvent.press(screen.getByText('Submit'));
 
-        fireEvent.changeText(emailInput, 'test@example.com');
-        fireEvent.changeText(passwordInput, 'password123');
-        fireEvent.press(submitButton);
-
-        await waitFor(() => {
-            expect(screen.getByText('Success')).toBeTruthy();
-        });
+        expect(await screen.findByText('Success')).toBeOnTheScreen();
     });
 });
 ```
@@ -835,11 +741,12 @@ const debounced = _.debounce(searchFunction, 300);
 
 ## Platform-Specific Integrations
 
-### Expo (Easier Development)
+### Expo
+
+React Native's documentation recommends starting with a framework such as Expo.
 
 ```bash
-npm install -g expo-cli
-expo init MyApp
+npx create-expo-app@latest MyApp
 ```
 
 Expo provides many ready-to-use APIs:
@@ -850,6 +757,8 @@ Expo provides many ready-to-use APIs:
 - Media Library
 - Sensors
 - And more...
+
+Expo Go runs only the native code it ships with. When you add other native libraries, create a development build (`npx expo run:android` or EAS Build).
 
 ## Best Practices
 
@@ -867,24 +776,16 @@ Expo provides many ready-to-use APIs:
 
 ### Typical Production Setup
 
-```json
-{
-  "dependencies": {
-    "react": "^18.2.0",
-    "react-native": "^0.72.0",
-    "@react-navigation/native": "^6.1.0",
-    "@react-navigation/native-stack": "^6.9.0",
-    "axios": "^1.4.0",
-    "@tanstack/react-query": "^4.29.0",
-    "zustand": "^4.3.0",
-    "react-hook-form": "^7.45.0",
-    "date-fns": "^2.30.0",
-    "@react-native-async-storage/async-storage": "^1.19.0",
-    "react-native-reanimated": "^3.3.0",
-    "react-native-gesture-handler": "^2.12.0"
-  }
-}
+Start an Expo project, then add only what you need. Letting the tool pick versions avoids mismatches.
+
+```bash
+npx expo install @react-navigation/native @react-navigation/native-stack \
+    react-native-screens react-native-safe-area-context \
+    @tanstack/react-query zustand react-hook-form date-fns \
+    @react-native-async-storage/async-storage expo-secure-store expo-image
 ```
+
+[`example-app/`](./example-app/) shows a working combination.
 
 ## Next Steps
 

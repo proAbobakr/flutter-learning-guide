@@ -39,8 +39,8 @@ const CounterScreen = () => {
     const [count, setCount] = useState(0);
 
     const increment = () => {
-        setCount(count + 1);
-        // or using functional update
+        // The functional form is safe when several updates are queued.
+        // setCount(count + 1) reads the value from the current render.
         setCount(prev => prev + 1);
     };
 
@@ -382,21 +382,17 @@ export const store = configureStore({
         counter: counterReducer,
         user: userReducer,
     },
-    middleware: (getDefaultMiddleware) =>
-        getDefaultMiddleware({
-            serializableCheck: false, // For AsyncStorage
-        }),
 });
 
 export type RootState = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;
 
 // hooks/redux.ts
-import { TypedUseSelectorHook, useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import type { RootState, AppDispatch } from '../store';
 
-export const useAppDispatch = () => useDispatch<AppDispatch>();
-export const useAppSelector: TypedUseSelectorHook<RootState> = useSelector;
+export const useAppDispatch = useDispatch.withTypes<AppDispatch>();
+export const useAppSelector = useSelector.withTypes<RootState>();
 
 // App.tsx
 import { Provider } from 'react-redux';
@@ -714,13 +710,15 @@ export const useUserStore = create<UserState>()(
 );
 
 // Usage in component
-const CounterScreen = () => {
+// import { useShallow } from 'zustand/react/shallow';
+function CounterScreen() {
+    // One selector per value re-renders only when that value changes.
     const count = useCounterStore((state) => state.count);
-    const increment = useCounterStore((state) => state.increment);
-    const reset = useCounterStore((state) => state.reset);
 
-    // Or get everything
-    const { count, increment, reset } = useCounterStore();
+    // For several values at once, wrap the selector in useShallow.
+    const { increment, reset } = useCounterStore(
+        useShallow((state) => ({ increment: state.increment, reset: state.reset })),
+    );
 
     return (
         <View>
@@ -729,7 +727,7 @@ const CounterScreen = () => {
             <Button title="Reset" onPress={reset} />
         </View>
     );
-};
+}
 
 const UserScreen = () => {
     const { user, loading, fetchUser, logout } = useUserStore();
@@ -748,6 +746,8 @@ const UserScreen = () => {
     );
 };
 ```
+
+Calling `useCounterStore()` with no selector subscribes to the whole store, so the component re-renders on every change.
 
 **When to use:**
 - Want simplicity with less boilerplate
@@ -768,140 +768,9 @@ const UserScreen = () => {
 - Less tooling
 - Not as battle-tested as Redux
 
-## 6. Recoil
+## 6. Jotai (Atomic State)
 
-### Installation
-
-```bash
-npm install recoil
-```
-
-### Setup
-
-```typescript
-// App.tsx
-import { RecoilRoot } from 'recoil';
-
-const App = () => {
-    return (
-        <RecoilRoot>
-            <NavigationContainer>
-                {/* Your app */}
-            </NavigationContainer>
-        </RecoilRoot>
-    );
-};
-
-// atoms/counterAtom.ts
-import { atom, selector } from 'recoil';
-
-export const countState = atom({
-    key: 'countState',
-    default: 0,
-});
-
-export const stepState = atom({
-    key: 'stepState',
-    default: 1,
-});
-
-export const doubleCountState = selector({
-    key: 'doubleCountState',
-    get: ({ get }) => {
-        const count = get(countState);
-        return count * 2;
-    },
-});
-
-// atoms/userAtom.ts
-import { atom, selector, selectorFamily } from 'recoil';
-
-export const userState = atom<User | null>({
-    key: 'userState',
-    default: null,
-});
-
-export const userIdState = atom<string | null>({
-    key: 'userIdState',
-    default: null,
-});
-
-export const userQuery = selectorFamily({
-    key: 'userQuery',
-    get: (userId: string) => async () => {
-        const user = await userApi.getUser(userId);
-        return user;
-    },
-});
-
-export const isAuthenticatedState = selector({
-    key: 'isAuthenticatedState',
-    get: ({ get }) => {
-        const user = get(userState);
-        return user !== null;
-    },
-});
-
-// Usage in component
-import { useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
-import { countState, stepState, doubleCountState } from '../atoms/counterAtom';
-
-const CounterScreen = () => {
-    const [count, setCount] = useRecoilState(countState);
-    const [step, setStep] = useRecoilState(stepState);
-    const doubleCount = useRecoilValue(doubleCountState);
-
-    const increment = () => setCount(count + step);
-    const reset = () => setCount(0);
-
-    return (
-        <View>
-            <Text>Count: {count}</Text>
-            <Text>Double: {doubleCount}</Text>
-            <Button title="Increment" onPress={increment} />
-            <Button title="Reset" onPress={reset} />
-        </View>
-    );
-};
-
-// Async example
-import { useRecoilValueLoadable } from 'recoil';
-import { userQuery } from '../atoms/userAtom';
-
-const UserScreen = ({ userId }: { userId: string }) => {
-    const userLoadable = useRecoilValueLoadable(userQuery(userId));
-
-    switch (userLoadable.state) {
-        case 'loading':
-            return <ActivityIndicator />;
-        case 'hasError':
-            return <Text>Error: {userLoadable.contents}</Text>;
-        case 'hasValue':
-            return <Text>User: {userLoadable.contents.name}</Text>;
-    }
-};
-```
-
-**When to use:**
-- Need fine-grained reactivity
-- Working with graphs of state
-- React-first approach
-- Async state management
-
-**Pros:**
-- React-like API
-- Fine-grained updates
-- Built-in async support
-- Derived state
-- Easy to learn for React developers
-
-**Cons:**
-- Experimental (though stable)
-- Smaller community
-- Facebook-backed but not as popular
-- Less documentation
-
-## 7. Jotai (Atomic State)
+You may see Recoil in older projects. It is no longer maintained, and Jotai offers a similar atom model.
 
 ### Installation
 
@@ -961,25 +830,27 @@ const CounterScreen = () => {
 - Simple async support
 
 **Cons:**
-- Newer library
-- Smaller community
-- Less documentation
+- Smaller community than Redux or Zustand
+- Many small atoms can be hard to trace
+
+## 7. Server State (TanStack Query)
+
+Much of what apps put in a global store is a cached copy of server data. TanStack Query (or RTK Query if you already use Redux) handles loading, errors, caching and refetching for that data. See [Network Layer](./RN-05-network-layer.md) and [`useTasks.ts`](./example-app/src/features/tasks/hooks/useTasks.ts). The tools above are then only needed for client state.
 
 ## Comparison Matrix
 
-| Feature | Context API | Redux Toolkit | MobX | Zustand | Recoil | Jotai |
-|---------|------------|---------------|------|---------|--------|-------|
-| **Bundle Size** | 0KB (built-in) | ~9KB | ~16KB | ~1KB | ~14KB | ~3KB |
-| **Learning Curve** | Easy | Medium | Easy | Easy | Easy | Easy |
-| **Boilerplate** | Low | Medium | Low | Very Low | Low | Very Low |
-| **DevTools** | No | Excellent | Good | Basic | Good | Basic |
-| **TypeScript** | Good | Excellent | Good | Excellent | Good | Excellent |
-| **Performance** | Can be slow | Excellent | Excellent | Excellent | Excellent | Excellent |
-| **Async Support** | Manual | Built-in (thunks) | Built-in | Manual | Built-in | Built-in |
-| **Middleware** | No | Yes | Yes | Yes | No | No |
-| **Persistence** | Manual | Manual | Manual | Built-in | Manual | Manual |
-| **Time Travel** | No | Yes | No | No | No | No |
-| **Community** | Large | Largest | Large | Growing | Medium | Growing |
+| Feature | Context API | Redux Toolkit | MobX | Zustand | Jotai |
+|---------|------------|---------------|------|---------|-------|
+| **Extra dependency** | None | Yes | Yes | Yes (very small) | Yes (small) |
+| **Learning Curve** | Easy | Medium | Medium | Easy | Easy |
+| **Boilerplate** | Low | Medium | Low | Very Low | Very Low |
+| **DevTools** | React DevTools only | Excellent | Good | Via middleware | Basic |
+| **Re-renders** | All consumers | Per selector | Per observed value | Per selector | Per atom |
+| **Async** | Manual | Thunks, RTK Query | Actions | Plain async actions | Async atoms |
+| **Persistence** | Manual | Add-on | Manual or add-on | Built-in middleware | Built-in `atomWithStorage` |
+| **Time Travel** | No | Yes | No | No | No |
+
+The [`example-app/`](./example-app/) "State lab" tab shows the re-render difference live.
 
 ## When to Use Each Solution
 
@@ -1007,7 +878,7 @@ const CounterScreen = () => {
 ✅ Rapid development
 ✅ Automatic reactivity
 ❌ Need strict predictability
-❌ Junior developers
+❌ Team prefers immutable data
 
 ### Zustand
 ✅ Modern apps
@@ -1016,13 +887,6 @@ const CounterScreen = () => {
 ✅ Small to medium apps
 ❌ Need Redux ecosystem
 ❌ Time-travel debugging
-
-### Recoil
-✅ React-focused teams
-✅ Complex async state
-✅ Derived state
-✅ Graph-like state
-❌ Production stability concerns
 
 ### Jotai
 ✅ Atomic state approach
@@ -1054,7 +918,8 @@ const count = useAppSelector(state => state.counter.count);
 dispatch(increment());
 
 // After (Zustand)
-const { count, increment } = useCounterStore();
+const count = useCounterStore(state => state.count);
+const increment = useCounterStore(state => state.increment);
 increment();
 ```
 
@@ -1066,8 +931,8 @@ increment();
 4. **Performance first** - avoid unnecessary re-renders
 5. **Use TypeScript** - type safety is crucial
 6. **Separate concerns** - UI state vs server state
-7. **Consider React Query/SWR** for server state
-8. **Persist when needed** - user preferences, auth tokens
+7. **Use TanStack Query, RTK Query or SWR** for server state
+8. **Persist when needed** - preferences in AsyncStorage, auth tokens in secure storage
 9. **Test your state logic** - pure functions are testable
 10. **Document state structure** - help future developers
 
