@@ -4,6 +4,10 @@
 
 Understanding backend architecture patterns is crucial for Flutter developers, as the way your backend is structured directly impacts how you design your mobile app's network layer, state management, and data synchronization strategies.
 
+> **Run it yourself:** [`examples/shop`](./examples/shop/) builds one shop as a monolith and as
+> microservices, with a Flutter app. The snippets below are short illustrations; the example is
+> the code that compiles and is tested.
+
 ## 📚 Table of Contents
 
 1. [Monolithic Architecture](#monolithic-architecture)

@@ -1,0 +1,10 @@
+name: shop_backend
+description: One shop API, runnable as a monolith or as microservices.
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dev_dependencies:
+  lints: any
+  test: any

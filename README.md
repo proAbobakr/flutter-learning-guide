@@ -73,6 +73,7 @@ This guide is specifically designed for Android developers with Kotlin experienc
    - When to use each approach
    - Impact on Flutter development
    - Hybrid approaches
+   - [Runnable example: monolith vs microservices](./examples/shop/)
 
 ## 🚀 Getting Started
 

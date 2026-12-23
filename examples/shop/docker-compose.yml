@@ -1,0 +1,26 @@
+# Microservices: docker compose up --build
+# Only the gateway is published. The other services are private.
+services:
+  gateway:
+    build: ./backend
+    command: [gateway]
+    ports: ["8080:8080"]
+    environment:
+      PRODUCTS_URL: http://products:8081
+      ORDERS_URL: http://orders:8084
+  products:
+    build: ./backend
+    command: [products]
+  inventory:
+    build: ./backend
+    command: [inventory]
+  payments:
+    build: ./backend
+    command: [payments]
+  orders:
+    build: ./backend
+    command: [orders]
+    environment:
+      PRODUCTS_URL: http://products:8081
+      INVENTORY_URL: http://inventory:8082
+      PAYMENTS_URL: http://payments:8083
